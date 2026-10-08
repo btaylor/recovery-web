@@ -39,6 +39,15 @@ def test_album_detail(ctx):
     assert '<option selected>Study</option>' in html          # saved room preselected
 
 
+def test_album_and_playlist_panels_close_when_idle_but_now_playing_stays(ctx):
+    c, _, sonos, _ = ctx
+    sonos.now_playing.return_value = None
+    assert "data-idle-close" in c.get("/album/al1").text
+    assert "data-idle-close" in c.get("/playlist/pl1").text
+    assert "data-idle-close" not in c.get("/now").text
+    assert "/static/js/idle.js" in c.get("/").text
+
+
 def test_no_saved_room_prompts_for_one(ctx):
     c, _, sonos, _ = ctx
     sonos.group_names = []
