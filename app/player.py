@@ -103,7 +103,7 @@ class Player:
         np = self.sonos.now_playing()
         if np is None:
             return None
-        song = self._queued_song(np)
+        song = self.queued_song(np)
         if song is None:
             # Not something this app queued (the Sonos app, or before a restart): the library song found by
             # title gives the cover and the favourite.
@@ -126,7 +126,7 @@ class Player:
         ) and {"in": left}
         return np
 
-    def _queued_song(self, np):
+    def queued_song(self, np):
         """The queued song, if it is the track that is playing. The index alone isn't enough: another queue
         (the Sonos app, or one from before a restart) can have a track at the same index."""
         if not 0 <= np["index"] < len(self.songs):
@@ -161,6 +161,6 @@ class Player:
         np = self.sonos.now_playing()
         if not np:
             return
-        song = self._queued_song(np) or self._library_song(np)
+        song = self.queued_song(np) or self._library_song(np)
         if song:
             self.toggle_star(song)
