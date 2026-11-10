@@ -9,6 +9,9 @@ the browser is only a remote control, and the speakers fetch the music from Navi
   (`getSimilarSongs2`, falling back to the same genre). Tap a track to start the album from there.
 - Mini player, now-playing screen, and a mixer with a slider per room plus a proportional master.
 - ♥ favourites are stored in Navidrome. The room group survives restarts; offline speakers are hidden.
+- Plays are scrobbled to Navidrome (half the track or 4 minutes, whichever is first), so its play
+  counts and "recently played" include the speakers, as does Last.fm/ListenBrainz if you've linked one.
+  Only tracks Play queued count; apps that queue their own tracks report those themselves.
 
 ## Configuration
 
@@ -66,9 +69,13 @@ Run a single worker (the Dockerfile does): the player remembers what it queued i
 ## Using it
 
 - **Wall:** genre chips scroll sideways; "⌄ N" lists every genre with album counts; ⌕ searches.
-  Long-press (or hover on desktop) a cover to see its title. The "All" wall is a fresh random shuffle
-  every time the page loads (Navidrome's `random` list; genre views keep Navidrome's own order).
-  Scrolling far can occasionally repeat an album, because the API doesn't define paging for `random`.
+  Long-press (or hover on desktop) a cover to see its title. The "All" wall is a fresh shuffle every
+  time the page loads that leans toward your taste: about a third albums you've played recently, play
+  most or have favourited (or hold a favourite song), a third by artists similar to those
+  (`getSimilarSongs2`, which needs Navidrome's Last.fm agent or similar), and the rest random. With no
+  history yet it's all random. These pools refresh every 30 minutes, and the similar artists fill in
+  the background, so the first wall after a restart may have none. Genre views keep Navidrome's own
+  order. Scrolling far can occasionally repeat an album, because the API doesn't define paging for `random`.
 - **Album / playlist:** opens as a panel over the wall, so your scroll position is kept.
   "Then: mix from this album — change" sets what happens after it ends, for the next play.
 - **Rooms:** pick a room in the album panel, or tap the room name in the mini bar to open the mixer.

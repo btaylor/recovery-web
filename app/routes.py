@@ -1,3 +1,4 @@
+import random
 from urllib.parse import quote, unquote
 
 import requests
@@ -49,14 +50,15 @@ def _genres():
     return shown, len(every) - len(shown)
 
 
-def _albums(genre: str, q: str, offset: int):
+def _albums(genre: str, q: str, offset: int, seed: int):
     if q:
         return _nd().search3(q, artist_count=0, song_count=0, album_count=PAGE, album_offset=offset).album or []
     if genre:
         return _nd().get_album_list2("byGenre", size=PAGE, offset=offset, genre=genre)
-    # The "All" wall is a fresh shuffle each load. The API doesn't define paging for `random`, so later
-    # pages are new draws and can occasionally repeat an album from an earlier page.
-    return _nd().get_album_list2("random", size=PAGE, offset=offset)
+    # The "All" wall is a fresh shuffle each load, leaning toward your taste (see shuffle.py). Its random
+    # third is a new draw per page (the API doesn't define paging for `random`), so it can occasionally
+    # repeat an album from an earlier page.
+    return current_app.extensions["shuffle"].page(_nd(), seed, offset, PAGE)
 
 
 @bp.get("/")
@@ -68,7 +70,7 @@ def index():
         return render_template("index.html", **chrome, q="", genre="", current="Lists",
                                playlists=_nd().get_playlists(), albums=[], next=None)
     return render_template("index.html", **chrome, q=q, genre=genre,
-                           current=q or genre or "All", **_page(genre, q, 0))
+                           current=q or genre or "All", **_page(genre, q, 0, _new_seed()))
 
 
 @bp.get("/playlists")
@@ -241,13 +243,18 @@ def albums():
     """Wall fragment: first page swaps the wall (and the pinned genre chip); later pages append."""
     genre, q = request.args.get("genre", ""), request.args.get("q", "")
     offset = request.args.get("offset", 0, type=int)
+    seed = request.args.get("seed", type=int) or _new_seed()  # later pages keep the wall's own shuffle
     return render_template("_wall.html", oob=offset == 0, current=q or genre or "All",
-                           genre=genre, q=q, **_page(genre, q, offset))
+                           genre=genre, q=q, **_page(genre, q, offset, seed))
 
 
-def _page(genre, q, offset):
-    albums = _albums(genre, q, offset)
-    return {"albums": albums, "next": offset + PAGE if len(albums) == PAGE else None}
+def _new_seed() -> int:
+    return random.randrange(1, 1 << 30)
+
+
+def _page(genre, q, offset, seed):
+    albums = _albums(genre, q, offset, seed)
+    return {"albums": albums, "next": offset + PAGE if len(albums) == PAGE else None, "seed": seed}
 
 
 @bp.get("/healthz")

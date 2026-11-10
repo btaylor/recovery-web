@@ -18,6 +18,6 @@
 {% if playlists is not defined and (oob or not next) %}<p class="empty">No albums{% if q %} matching “{{ q }}”{% endif %}.</p>{% endif %}
 {% endfor %}
 {% if next %}
-<div class="sentinel" hx-get="/albums?offset={{ next }}{% if genre %}&genre={{ genre|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}"
+<div class="sentinel" hx-get="/albums?offset={{ next }}{% if genre %}&genre={{ genre|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}{% if seed and not genre and not q %}&seed={{ seed }}{% endif %}"
      hx-trigger="revealed" hx-swap="outerHTML"></div>
 {% endif %}

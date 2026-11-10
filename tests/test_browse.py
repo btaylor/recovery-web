@@ -81,9 +81,10 @@ def test_genre_sheet_is_alphabetical(client):
     assert re.findall(r'class="sheet__row" href="[^"]*">([^<]*)<', sheet) == ["ambient", "Blues", "Jazz", "Rock"]
 
 
-def test_full_page_has_infinite_scroll_sentinel(client):
+def test_full_page_has_infinite_scroll_sentinel_that_keeps_the_walls_shuffle(client):
     c, _ = client
-    assert f'hx-get="/albums?offset={PAGE}"' in c.get("/").text
+    seed = re.search(rf'hx-get="/albums\?offset={PAGE}&seed=(\d+)"', c.get("/").text).group(1)
+    assert f'hx-get="/albums?offset={2 * PAGE}&seed={seed}"' in c.get(f"/albums?offset={PAGE}&seed={seed}").text
 
 
 def test_last_partial_page_has_no_sentinel(client):

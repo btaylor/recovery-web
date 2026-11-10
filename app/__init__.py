@@ -3,6 +3,7 @@ from flask import Flask
 from .config import Config
 from .navidrome import make_client
 from .player import Player
+from .shuffle import TasteShuffle
 from .sonos import Sonos
 
 
@@ -12,6 +13,7 @@ def create_app(config: Config | None = None) -> Flask:
     app.extensions["nd"] = make_client(cfg)
     app.extensions["sonos"] = Sonos(cfg.state_dir)
     app.extensions["player"] = Player(app.extensions["nd"], app.extensions["sonos"])
+    app.extensions["shuffle"] = TasteShuffle()
 
     from . import errors
     from .routes import bp
