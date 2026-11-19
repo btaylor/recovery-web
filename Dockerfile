@@ -15,4 +15,4 @@ HEALTHCHECK --interval=30s --timeout=3s \
 # time is spent waiting on Navidrome or a speaker, not on Python). Matches the cover pool in navidrome.py.
 # --no-control-socket: we never use gunicornc, and the socket needs a writable home directory
 # (it failed with "Permission denied: '/.gunicorn'" when run as a user without one).
-CMD ["sh", "-c", "exec gunicorn -b 0.0.0.0:${PORT} -w 1 --threads 16--no-control-socket app.wsgi:app"]
+CMD ["sh", "-c", "exec gunicorn -b 0.0.0.0:${PORT} -w 1 --threads 16 --no-control-socket app.wsgi:app"]

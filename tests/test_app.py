@@ -60,15 +60,32 @@ def test_cover_proxy(monkeypatch):
     assert "p" not in seen["params"].values()  # password is never sent, only token+salt
 
 
-def test_covers_reuse_connections_and_the_pool_matches_the_server_threads():
-    import re
+def _docker_gunicorn_args():
+    """The Dockerfile's gunicorn command, parsed by gunicorn itself (a typo there once stopped the image
+    from starting: "--threads 16--no-control-socket")."""
+    import json
+    import shlex
     from pathlib import Path
 
+    from gunicorn.config import Config as GunicornConfig
+
+    dockerfile = (Path(__file__).parent.parent / "Dockerfile").read_text()
+    cmd = json.loads(next(l for l in dockerfile.splitlines() if l.startswith("CMD "))[4:])
+    words = shlex.split(cmd[-1].replace("${PORT}", "8000"))
+    assert words[:2] == ["exec", "gunicorn"]
+    return GunicornConfig().parser().parse_args(words[2:])
+
+
+def test_docker_command_is_valid_for_gunicorn():
+    args = _docker_gunicorn_args()
+    assert args.workers == 1 and args.args == ["app.wsgi:app"]  # one worker: the player lives in memory
+
+
+def test_covers_reuse_connections_and_the_pool_matches_the_server_threads():
     from app import navidrome
 
     pool = navidrome._covers.get_adapter("http://nd.local:4533")._pool_maxsize
-    threads = re.search(r"--threads (\d+)", (Path(__file__).parent.parent / "Dockerfile").read_text()).group(1)
-    assert pool == int(threads)
+    assert pool == _docker_gunicorn_args().threads
 
 
 def test_cover_404_when_navidrome_returns_non_image(monkeypatch):
