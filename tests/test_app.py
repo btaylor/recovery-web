@@ -51,7 +51,7 @@ def test_cover_proxy(monkeypatch):
         seen.update(url=url, params=params)
         return R()
 
-    monkeypatch.setattr("app.navidrome.requests.get", fake_get)
+    monkeypatch.setattr("app.navidrome._covers.get", fake_get)
     resp = create_app(Config.from_env(ENV)).test_client().get("/cover/c1?size=300")
     assert resp.data == b"IMG" and resp.mimetype == "image/jpeg"
     assert "max-age" in resp.headers["Cache-Control"]
@@ -60,11 +60,22 @@ def test_cover_proxy(monkeypatch):
     assert "p" not in seen["params"].values()  # password is never sent, only token+salt
 
 
+def test_covers_reuse_connections_and_the_pool_matches_the_server_threads():
+    import re
+    from pathlib import Path
+
+    from app import navidrome
+
+    pool = navidrome._covers.get_adapter("http://nd.local:4533")._pool_maxsize
+    threads = re.search(r"--threads (\d+)", (Path(__file__).parent.parent / "Dockerfile").read_text()).group(1)
+    assert pool == int(threads)
+
+
 def test_cover_404_when_navidrome_returns_non_image(monkeypatch):
     class R:
         ok = True
         content = b"{}"
         headers = {"Content-Type": "application/json"}
 
-    monkeypatch.setattr("app.navidrome.requests.get", lambda *a, **k: R())
+    monkeypatch.setattr("app.navidrome._covers.get", lambda *a, **k: R())
     assert create_app(Config.from_env(ENV)).test_client().get("/cover/nope").status_code == 404

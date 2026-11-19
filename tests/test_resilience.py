@@ -85,7 +85,7 @@ def test_pollers_never_fail_they_show_idle(ctx, exc):
 
 def test_cover_proxy_is_a_quiet_502_when_navidrome_is_down(ctx, monkeypatch):
     c, *_ = ctx
-    monkeypatch.setattr("app.navidrome.requests.get", MagicMock(side_effect=requests.ConnectionError()))
+    monkeypatch.setattr("app.navidrome._covers.get", MagicMock(side_effect=requests.ConnectionError()))
     assert c.get("/cover/c1").status_code == 502
 
 

@@ -44,4 +44,11 @@ def cover_art(cfg: Config, cover_id: str, size: int | None = None) -> requests.R
     }
     if size:
         params["size"] = size
-    return requests.get(f"{cfg.navidrome_url}/rest/getCoverArt", params=params, timeout=10)
+    return _covers.get(f"{cfg.navidrome_url}/rest/getCoverArt", params=params, timeout=10)
+
+
+# One pool of kept-alive connections for covers: a wall page asks for 48 at once, and a new connection
+# per cover added a round trip each. Sized to the server's threads so none waits on a connection.
+_covers = requests.Session()
+_covers.mount("http://", requests.adapters.HTTPAdapter(pool_maxsize=16))
+_covers.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=16))

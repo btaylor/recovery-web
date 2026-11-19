@@ -83,7 +83,10 @@ a, button, input, select, .tile { touch-action: manipulation; }
 .peek small { display: block; font-weight: 400; color: var(--text-2); }
 .tile.peeking .peek { opacity: 1; }
 @media (hover: hover) { .tile:hover .peek { opacity: 1; } }
-.sentinel { grid-column: 1 / -1; height: 1px; }
+/* The next page loads when this comes into view. It reaches a screen's height back up over the last
+   covers (taking no room itself, and letting taps through), so loading starts about a screen before
+   the end and the page is usually there by the time you scroll to it. */
+.sentinel { grid-column: 1 / -1; height: 100vh; margin-top: -100vh; pointer-events: none; }
 .empty { grid-column: 1 / -1; padding: 120px 24px; text-align: center; color: var(--text-2); }
 
 /* Floating chrome */
