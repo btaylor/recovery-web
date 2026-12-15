@@ -72,19 +72,20 @@
   <!-- Its own script, before the display's: a wall screen has no developer tools, so any script error
        (even one that stops the display's script from running at all) is shown on screen instead. -->
   <script>
+    // The one global this page defines, so it's named to be unique (see the note on the script below).
     // kind "network" clears itself once Play answers again; script errors stay up.
-    function oops(text, kind) {
+    function playDisplayOops(text, kind) {
       var el = document.getElementById("oops");
-      if (!el) return setTimeout(function () { oops(text, kind); }, 200);  // the page isn't built yet
+      if (!el) return setTimeout(function () { playDisplayOops(text, kind); }, 200);  // the page isn't built yet
       if (kind === "network" && !el.hidden && el.getAttribute("data-kind") !== "network") return;
       el.textContent = text + "\n" + navigator.userAgent;
       el.setAttribute("data-kind", kind || "error");
       el.hidden = false;
     }
     window.addEventListener("error", function (e) {
-      if (e.message) oops("Display error: " + e.message + " (line " + e.lineno + ")");
+      if (e.message) playDisplayOops("Display error: " + e.message + " (line " + e.lineno + ")");
     });
-    window.addEventListener("unhandledrejection", function (e) { oops("Display error: " + e.reason); });
+    window.addEventListener("unhandledrejection", function (e) { playDisplayOops("Display error: " + e.reason); });
   </script>
 </head>
 <body>
@@ -102,7 +103,11 @@
 <button id="back" class="pill">Now playing</button>
 <div id="note" class="pill" role="status"></div>
 <div id="oops" role="alert" hidden></div>
+<!-- Everything in its own function scope, not as globals: kiosk apps inject their own scripts into the page,
+     and a global of theirs with the same name as one of ours (Kiosk Satellite has a `seed`) is a
+     SyntaxError that stops this whole script from running, leaving the screen black. -->
 <script>
+(() => {
   const POLL_MS = 5000;
   const IDLE_MS = 60000;           // the wall goes back to the art after a minute untouched
   const FRESH_MS = 10 * 60 * 1000; // after this, opening the wall starts a new shuffle
@@ -143,7 +148,7 @@
     layer.querySelector(".backdrop").style.backgroundImage = `url("${src}")`;
     const img = layer.querySelector(".art");
     img.alt = [np.album, np.artist].filter(Boolean).join(" by ");
-    img.onerror = () => { if (shownCover === cover) oops(`Couldn't load the cover: ${src}`); };
+    img.onerror = () => { if (shownCover === cover) playDisplayOops(`Couldn't load the cover: ${src}`); };
     img.onload = () => {
       if (shownCover !== cover) return layer.remove();  // a newer track arrived while this one loaded
       nowEl.append(layer);
@@ -212,7 +217,7 @@
       failures = 0;
     } catch (e) {
       // A blip keeps showing what's there; a run of them (a login page in the way, Play down) is reported.
-      if (++failures === 3) oops(`Can't get what's playing from /display/now: ${e.message || e}`, "network");
+      if (++failures === 3) playDisplayOops(`Can't get what's playing from /display/now: ${e.message || e}`, "network");
       return;
     }
     const box = document.getElementById("oops");
@@ -324,6 +329,7 @@
   }
   stayAwake();
   document.addEventListener("visibilitychange", stayAwake);
+})();
 </script>
 </body>
 </html>

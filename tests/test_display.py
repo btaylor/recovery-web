@@ -65,6 +65,17 @@ def test_page_is_self_contained_under_display(ctx):
     assert "/static/" not in html and "serviceWorker" not in html  # one proxy rule covers everything
 
 
+def test_page_script_declares_no_globals_a_kiosk_app_could_collide_with(ctx):
+    """Kiosk Satellite injects its own script with a global `seed`; a top-level `let seed` of ours was a
+    SyntaxError that stopped the whole display script, leaving the screen black."""
+    import re
+
+    c, _ = ctx
+    reporter, main = re.findall(r"<script>(.*?)</script>", get(c, "/display").text, re.S)
+    assert main.strip().startswith("(() => {") and main.strip().endswith("})();")
+    assert re.findall(r"^\s*function (\w+)", reporter, re.M) == ["playDisplayOops"]  # its one, distinct global
+
+
 def test_now_gives_the_cover_and_state(ctx):
     c, player = ctx
     assert get(c, "/display/now").json == {"state": "playing", "cover": "al-1", "title": "T1",
