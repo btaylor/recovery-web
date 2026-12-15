@@ -19,30 +19,38 @@
     /* Now playing: the cover over a blurred copy of itself, which fills whatever the square art doesn't. */
     /* touch-action: the page handles swipes on the art itself; otherwise the browser can claim the gesture
        (and cancel it) before the finger lifts. */
-    #now { position: fixed; inset: 0; touch-action: none; }
-    .layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; }
+    /* will-change: the art and the wall are handed to the graphics chip as finished pictures, so zooming and
+       fading them only moves those pictures instead of redrawing them (and their blur) every frame. */
+    #now { position: fixed; inset: 0; touch-action: none; will-change: transform, opacity; }
+    .layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; will-change: opacity; }
     .layer.shown { opacity: 1; }
     .layer.paused { opacity: .35; }
-    .backdrop { position: absolute; inset: -10%; background: center / cover no-repeat;
-                filter: blur(60px) brightness(.45) saturate(1.2); transform: translateZ(0); }
+    /* The blurred copy is a small box blurred a little and scaled up 8x: it looks the same as blurring the
+       whole screen by 60px, for about a sixtieth of the work. It's 120% of the screen, like inset: -10%. */
+    .backdrop { position: absolute; left: 50%; top: 50%; width: 15%; height: 15%; background: center / cover no-repeat;
+                filter: blur(7.5px) brightness(.45) saturate(1.2); transform: translate(-50%, -50%) scale(8); }
     .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 
     /* Tapping the art dims it and shows what's playing, a favourite button and a way to the wall. */
     /* Anything faded out is also made invisible once the fade ends (the delayed visibility change), so
        the browser stops drawing it: transparent layers still cost, and the blurs here cost a lot. */
-    #now { transition: transform .45s ease, opacity .45s ease, filter .35s ease, visibility 0s; }
-    .info #now { filter: brightness(.35); }
+    /* One curve for every zoom: quick off the mark and a long, gentle settle, where a dropped frame shows least. */
+    :root { --zoom: .4s cubic-bezier(.2, .8, .2, 1); }
+    #now { transition: transform var(--zoom), opacity var(--zoom), visibility 0s; }
+    /* The art is dimmed by the details' own dark background fading in over it, not by a brightness filter
+       on the art: a filter there redrew the art's blur on every frame of the fade. */
     #info { position: fixed; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; touch-action: none;
-            transition: opacity .35s ease, visibility 0s .35s; }
+            background: rgba(0, 0, 0, .65); will-change: opacity; transition: opacity .35s ease, visibility 0s .35s; }
     .info #info { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .35s ease, visibility 0s; }
     .meta { position: absolute; left: 56px; right: 200px; bottom: 56px; text-shadow: 0 1px 12px rgba(0, 0, 0, .5); }
     .meta div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #title { font-size: 46px; font-weight: 700; letter-spacing: -.01em; }
     #artist { font-size: 30px; font-weight: 500; margin-top: 8px; }
     #album { font-size: 26px; font-weight: 400; margin-top: 4px; color: rgba(255, 255, 255, .7); }
+    /* The buttons here are plain translucent circles, not blurs of what's behind them: five live blurs were
+       redrawn on every frame of the details fading, and of the zoom out to the wall. */
     .round { position: absolute; width: 88px; height: 88px; border-radius: 50%; border: 0; padding: 0;
-             display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, .14);
-             -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+             display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, .16); }
     .round svg { width: 40px; height: 40px; }
     #close { top: 48px; right: 48px; }
     #fav { bottom: 48px; right: 48px; }
@@ -56,8 +64,7 @@
                 display: flex; align-items: center; gap: 56px; }
     #controls[hidden] { display: none; }
     .ctl { width: 112px; height: 112px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center;
-           color: #fff; background: rgba(255, 255, 255, .14);
-           -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); transition: transform .15s ease; }
+           color: #fff; background: rgba(255, 255, 255, .16); transition: transform .15s ease; }
     .ctl svg { width: 48px; height: 48px; fill: currentColor; stroke: currentColor; stroke-width: 2.4;
                stroke-linecap: round; stroke-linejoin: round; }
     .ctl:active { transform: scale(.9); }
@@ -70,9 +77,10 @@
     /* The wall is only faded, never hidden: browsers don't lazy-load images in a hidden element, and don't
        look again when it's shown, so its covers would stay blank until the first scroll. */
     #wall { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-            opacity: 0; transform: scale(1.12); pointer-events: none; transition: transform .45s ease, opacity .45s ease; }
+            opacity: 0; transform: scale(1.12); pointer-events: none; will-change: transform, opacity;
+            transition: transform var(--zoom), opacity var(--zoom); }
     .browsing #now { transform: scale(.6); opacity: 0; visibility: hidden; pointer-events: none;
-                     transition: transform .45s ease, opacity .45s ease, visibility 0s .45s; }
+                     transition: transform var(--zoom), opacity var(--zoom), visibility 0s .4s; }
     .browsing #wall { opacity: 1; transform: none; pointer-events: auto; }
     /* Three big covers across, easy to hit from arm's length. A fixed count, not a minimum tile width:
        the display's CSS width depends on its pixel scaling (1200 pixels at 1.5x is only 800 wide). */

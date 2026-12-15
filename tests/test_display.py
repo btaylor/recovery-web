@@ -86,6 +86,15 @@ def test_wall_is_three_across_with_no_live_blur_over_it(ctx):
         assert "backdrop-filter" not in re.search(rule + r"(.*?)\}", css, re.S).group(1)
 
 
+def test_nothing_that_animates_redraws_a_blur_every_frame(ctx):
+    import re
+
+    c, _ = ctx
+    css = re.search(r"<style>(.*?)</style>", get(c, "/display").text, re.S).group(1)
+    assert "backdrop-filter" not in css  # live blurs of what's behind: redrawn on every frame of a fade or zoom
+    assert ".info #now" not in css  # the details dim the art with a dark layer, not a filter on the art
+
+
 def test_a_tapped_cover_shows_it_is_loading_and_other_taps_wait(ctx):
     c, _ = ctx
     page = get(c, "/display").text
