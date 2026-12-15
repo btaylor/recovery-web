@@ -86,6 +86,13 @@ def test_wall_is_three_across_with_no_live_blur_over_it(ctx):
         assert "backdrop-filter" not in re.search(rule + r"(.*?)\}", css, re.S).group(1)
 
 
+def test_a_tapped_cover_shows_it_is_loading_and_other_taps_wait(ctx):
+    c, _ = ctx
+    page = get(c, "/display").text
+    assert ".tile.chosen::after" in page and "@keyframes spin" in page  # the ring while the album starts
+    assert "if (starting) return;" in page  # a second tap mid-load mustn't send a second album
+
+
 def test_now_gives_the_cover_and_state(ctx):
     c, player = ctx
     assert get(c, "/display/now").json == {"state": "playing", "cover": "al-1", "title": "T1",

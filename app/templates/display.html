@@ -64,7 +64,17 @@
     #grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding-bottom: 120px; }
     .tile { display: block; aspect-ratio: 1; padding: 0; border: 0; background: #151515; overflow: hidden; }
     .tile img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .2s ease, opacity .2s ease; }
-    .tile.chosen img { transform: scale(.94); opacity: .6; }
+    .tile.chosen img { transform: scale(.94); opacity: .45; }
+    /* While a tapped album is being sent to the speakers (a second or two): a spinning ring over its cover.
+       It fades in after a beat, so a quick start doesn't flash it; spinning is a transform, so it stays
+       smooth even while the page is busy. */
+    .tile { position: relative; }
+    .tile.chosen::after { content: ""; position: absolute; inset: 0; margin: auto; width: 96px; height: 96px;
+                          box-sizing: border-box; border-radius: 50%; border: 7px solid rgba(255, 255, 255, .25);
+                          border-top-color: #fff; filter: drop-shadow(0 2px 8px rgba(0, 0, 0, .5));
+                          animation: spin .8s linear infinite, appear .25s ease .15s both; }
+    @keyframes spin { to { transform: rotate(1turn); } }
+    @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
     #more { height: 1px; }
 
     /* Solid, not a live blur: these float over the scrolling wall, and re-blurring the covers under them on
@@ -312,8 +322,13 @@
     idleTimer = setTimeout(closeWall, IDLE_MS);
   }
 
+  let starting = false;  // an album is on its way to the speakers: other taps wait, so two can't race
+
   async function play(a, el) {
+    if (starting) return;
+    starting = true;
     el.classList.add("chosen");
+    stillHere();  // the wall mustn't time out and close mid-load
     try {
       const r = await fetch(`/display/play/${encodeURIComponent(a.id)}`, { method: "POST", headers: { "X-Display": "1" } });
       if (!r.ok) {
@@ -326,6 +341,7 @@
     } catch {
       flash("Couldn't reach Play.");
     } finally {
+      starting = false;
       el.classList.remove("chosen");
     }
   }
