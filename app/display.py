@@ -1,13 +1,18 @@
-"""An always-on display for the house: what's playing, as full-screen album art. It needs no login, so it
-is for the home network only: every /display request from outside it gets a 403, even one that got past
-the login proxy. Everything the page uses lives under /display (its cover art included, and no shared
-CSS or scripts), so one proxy rule can let the whole display through on the home network."""
+"""An always-on display for the house: what's playing, as full-screen album art. Tapping it zooms out to a
+wall of covers (the same taste-leaning shuffle as the main app) to pick the next album from.
+
+It needs no login, so it is for the home network only: every /display request from outside it gets a
+403, even one that got past the login proxy. Everything the page uses lives under /display (its cover
+art included, and no shared CSS or scripts), so one proxy rule can let the whole display through on the
+home network."""
 import ipaddress
+import random
 
 from flask import Blueprint, abort, current_app, jsonify, render_template, request
 
 from . import routes
 from .errors import NAVIDROME, SPEAKER
+from .sonos import NoRoom
 
 bp = Blueprint("display", __name__, url_prefix="/display")
 
@@ -62,6 +67,35 @@ def now():
     if state == "idle" or not st.get("cover"):
         return jsonify(state="idle", cover=None)
     return jsonify(state=state, cover=st["cover"], title=st["title"], artist=st["artist"], album=st["album"])
+
+
+@bp.get("/albums")
+def albums():
+    """A page of the wall: the main app's "All" shuffle. Later pages pass back the seed to keep its order."""
+    offset = request.args.get("offset", 0, type=int)
+    seed = request.args.get("seed", type=int) or random.randrange(1, 1 << 30)
+    page = current_app.extensions["shuffle"].page(current_app.extensions["nd"], seed, offset, routes.PAGE)
+    return jsonify(
+        albums=[{"id": a.id, "name": a.name, "artist": a.artist, "cover": a.cover_art} for a in page],
+        next=offset + routes.PAGE if len(page) == routes.PAGE else None,
+        seed=seed,
+    )
+
+
+@bp.post("/play/<album_id>")
+def play(album_id):
+    """Play an album to the house's current group, as the main app does for a device with no room of its own.
+
+    Only the display's own script can call this: it sends a custom header, which a page on another site
+    can't send here without a CORS preflight this app never answers. Without that, any web page open on
+    a home device could start music on the speakers."""
+    if request.headers.get("X-Display") != "1":
+        abort(403)
+    try:
+        current_app.extensions["player"].play_album(album_id)
+    except NoRoom as e:
+        return str(e), 409, {"Content-Type": "text/plain; charset=utf-8"}
+    return "", 204
 
 
 bp.add_url_rule("/cover/<cover_id>", "cover", routes.cover)  # the main cover proxy, under /display

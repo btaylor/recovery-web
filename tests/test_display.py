@@ -60,7 +60,8 @@ def test_the_rest_of_the_app_is_unaffected(ctx):
 def test_page_is_self_contained_under_display(ctx):
     c, _ = ctx
     html = get(c, "/display").text
-    assert "/display/now" in html and "/display/cover/" in html
+    for url in ("/display/now", "/display/cover/", "/display/albums", "/display/play/"):
+        assert url in html
     assert "/static/" not in html and "serviceWorker" not in html  # one proxy rule covers everything
 
 
@@ -84,6 +85,56 @@ def test_now_reads_speaker_trouble_as_idle(ctx):
     player.status.side_effect = requests.ConnectionError()
     r = get(c, "/display/now")
     assert r.status_code == 200 and r.json["state"] == "idle"
+
+
+def test_albums_is_a_page_of_the_shuffle_as_json(ctx):
+    c, _ = ctx
+    shuffle = c.application.extensions["shuffle"] = MagicMock()
+    shuffle.page.return_value = [NS(id=f"a{i}", name=f"Album {i}", artist="A", cover_art=f"c{i}") for i in range(48)]
+    body = get(c, "/display/albums?offset=48&seed=7").json
+    assert shuffle.page.call_args.args[1:] == (7, 48, 48)  # seed, offset, page size
+    assert body["albums"][0] == {"id": "a0", "name": "Album 0", "artist": "A", "cover": "c0"}
+    assert body["next"] == 96 and body["seed"] == 7
+    shuffle.page.return_value = shuffle.page.return_value[:5]  # the last page
+    assert get(c, "/display/albums?offset=96&seed=7").json["next"] is None
+
+
+def test_albums_starts_a_new_shuffle_without_a_seed(ctx):
+    c, _ = ctx
+    shuffle = c.application.extensions["shuffle"] = MagicMock()
+    shuffle.page.return_value = []
+    assert get(c, "/display/albums").json["seed"] > 0
+
+
+def play(c, addr="192.168.1.20", headers={"X-Display": "1"}):
+    return c.post("/display/play/al1", environ_base={"REMOTE_ADDR": addr}, headers=headers)
+
+
+def test_tapping_a_cover_plays_the_album(ctx):
+    c, player = ctx
+    assert play(c).status_code == 204
+    player.play_album.assert_called_once_with("al1")
+
+
+def test_play_needs_the_displays_own_header(ctx):
+    c, player = ctx
+    assert play(c, headers={}).status_code == 403  # e.g. a form on another web page, posted from a home device
+    player.play_album.assert_not_called()
+
+
+def test_play_is_home_network_only_too(ctx):
+    c, player = ctx
+    assert play(c, addr="9.9.9.9").status_code == 403
+    player.play_album.assert_not_called()
+
+
+def test_play_with_no_speaker_says_so(ctx):
+    from app.sonos import NoRoom
+
+    c, player = ctx
+    player.play_album.side_effect = NoRoom("Pick a room first.")
+    r = play(c)
+    assert r.status_code == 409 and r.text == "Pick a room first."
 
 
 def test_cover_is_served_under_display(ctx, monkeypatch):

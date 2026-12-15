@@ -89,6 +89,8 @@ Run a single worker (the Dockerfile does): the player remembers what it queued i
 
 `/display` shows what's playing in the house as full-screen album art, for an old tablet or a screen on
 the wall. It crossfades on each new track, dims while paused, and goes black when nothing is playing.
+Tap it to zoom out to a wall of big covers (the same shuffle as "All"); tap a cover to play that album
+to the current speaker group. "Now playing", or a minute untouched, zooms back in.
 It needs no login, so **it only answers the home network**: a request from anywhere else gets a 403,
 even with a valid login. "Home" means 10.x, 172.16–31.x, 192.168.x, the machine itself, and IPv6
 local addresses. Tailscale's 100.64.x addresses count as outside.
