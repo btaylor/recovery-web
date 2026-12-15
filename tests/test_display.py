@@ -82,8 +82,8 @@ def test_wall_is_three_across_with_no_live_blur_over_it(ctx):
     c, _ = ctx
     css = re.search(r"<style>(.*?)</style>", get(c, "/display").text, re.S).group(1)
     assert "grid-template-columns: repeat(3, 1fr)" in css  # not a minimum width: CSS width varies with pixel scaling
-    pill = re.search(r"\.pill \{(.*?)\}", css, re.S).group(1)
-    assert "backdrop-filter" not in pill  # it floats over the scrolling wall; a live blur made scrolling slow
+    for rule in (r"\.pill \{", r"#back \{"):  # both float over the scrolling wall; a live blur made scrolling slow
+        assert "backdrop-filter" not in re.search(rule + r"(.*?)\}", css, re.S).group(1)
 
 
 def test_now_gives_the_cover_and_state(ctx):

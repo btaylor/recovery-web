@@ -92,8 +92,8 @@ the wall. It crossfades on each new track, dims while paused, and goes black whe
 Swipe left on the art for the next track, right for the previous one.
 Tap it to dim the art and show the track, artist and album, with ♥ to favourite the track; tap again
 (or leave it 15 seconds) to hide them. The ✕ there zooms out to a wall of big covers (the same shuffle
-as "All"); tap a cover to play that album to the current speaker group. "Now playing", or a minute
-untouched, zooms back in. With nothing playing, a tap goes straight to the wall.
+as "All"); tap a cover to play that album to the current speaker group. The ‹ at the top left,
+or a minute untouched, zooms back in. With nothing playing, a tap goes straight to the wall.
 It needs no login, so **it only answers the home network**: a request from anywhere else gets a 403,
 even with a valid login. "Home" means 10.x, 172.16–31.x, 192.168.x, the machine itself, and IPv6
 local addresses. Tailscale's 100.64.x addresses count as outside.
