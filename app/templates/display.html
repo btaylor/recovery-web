@@ -26,10 +26,13 @@
     .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 
     /* Tapping the art dims it and shows what's playing, a favourite button and a way to the wall. */
-    #now { transition: transform .45s ease, opacity .45s ease, filter .35s ease; }
+    /* Anything faded out is also made invisible once the fade ends (the delayed visibility change), so
+       the browser stops drawing it: transparent layers still cost, and the blurs here cost a lot. */
+    #now { transition: transform .45s ease, opacity .45s ease, filter .35s ease, visibility 0s; }
     .info #now { filter: brightness(.35); }
-    #info { position: fixed; inset: 0; opacity: 0; pointer-events: none; transition: opacity .35s ease; }
-    .info #info { opacity: 1; pointer-events: auto; }
+    #info { position: fixed; inset: 0; opacity: 0; visibility: hidden; pointer-events: none;
+            transition: opacity .35s ease, visibility 0s .35s; }
+    .info #info { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .35s ease, visibility 0s; }
     .meta { position: absolute; left: 56px; right: 200px; bottom: 56px; text-shadow: 0 1px 12px rgba(0, 0, 0, .5); }
     .meta div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #title { font-size: 46px; font-weight: 700; letter-spacing: -.01em; }
@@ -47,20 +50,25 @@
     #fav[hidden] { display: none; }
 
     /* The X zooms out to the wall: the art shrinks away as the wall settles into place. */
+    /* The wall is only faded, never hidden: browsers don't lazy-load images in a hidden element, and don't
+       look again when it's shown, so its covers would stay blank until the first scroll. */
     #wall { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
             opacity: 0; transform: scale(1.12); pointer-events: none; transition: transform .45s ease, opacity .45s ease; }
-    .browsing #now { transform: scale(.6); opacity: 0; pointer-events: none; }
+    .browsing #now { transform: scale(.6); opacity: 0; visibility: hidden; pointer-events: none;
+                     transition: transform .45s ease, opacity .45s ease, visibility 0s .45s; }
     .browsing #wall { opacity: 1; transform: none; pointer-events: auto; }
-    /* A few big covers across (three on a 1200px screen), easy to hit from arm's length. */
-    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 4px; padding-bottom: 120px; }
+    /* Three big covers across, easy to hit from arm's length. A fixed count, not a minimum tile width:
+       the display's CSS width depends on its pixel scaling (1200 pixels at 1.5x is only 800 wide). */
+    #grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding-bottom: 120px; }
     .tile { display: block; aspect-ratio: 1; padding: 0; border: 0; background: #151515; overflow: hidden; }
     .tile img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .2s ease, opacity .2s ease; }
     .tile.chosen img { transform: scale(.94); opacity: .6; }
     #more { height: 1px; }
 
+    /* Solid, not a live blur: these float over the scrolling wall, and re-blurring the covers under them on
+       every frame of a scroll was a big part of what made scrolling slow. */
     .pill { position: fixed; left: 50%; transform: translateX(-50%); padding: 14px 26px; border-radius: 999px;
-            background: rgba(20, 20, 20, .72); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
-            color: #fff; font: inherit; border: 0; transition: opacity .3s ease; }
+            background: rgba(24, 24, 24, .9); color: #fff; font: inherit; border: 0; transition: opacity .3s ease; }
     #back { bottom: 32px; opacity: 0; pointer-events: none; }
     .browsing #back { opacity: 1; pointer-events: auto; }
     #note { top: 32px; opacity: 0; pointer-events: none; }
@@ -123,7 +131,7 @@
   const dpr = devicePixelRatio || 1;
   const longest = Math.max(screen.width, screen.height) * dpr;
   const SIZE = [600, 1000, 1500, 2000].find(s => s >= longest) || 2000;
-  const tilePx = innerWidth / Math.max(1, Math.floor(innerWidth / 360)) * dpr;
+  const tilePx = innerWidth / 3 * dpr;  // three across (see #grid)
   const TILE = [600, 1000].find(s => s >= tilePx) || 1000;
   const coverUrl = (id, size) => `/display/cover/${encodeURIComponent(id)}?size=${size}`;
 
@@ -227,7 +235,7 @@
   }
   poll();
 
-  // --- The wall: the main app's shuffle, three or so covers across; tap one to play it ---
+  // --- The wall: the main app's shuffle, three covers across; tap one to play it ---
   let next = 0, seed = null, loading = false, loadedAt = 0, idleTimer;
 
   async function loadMore() {
@@ -254,6 +262,7 @@
     if (a.cover) {
       const img = new Image();
       img.loading = "lazy";
+      img.decoding = "async";  // decode off the main thread, so a new row of covers doesn't stall a scroll
       img.alt = "";
       img.onerror = () => img.remove();
       img.src = coverUrl(a.cover, TILE);

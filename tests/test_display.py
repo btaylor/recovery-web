@@ -76,6 +76,16 @@ def test_page_script_declares_no_globals_a_kiosk_app_could_collide_with(ctx):
     assert re.findall(r"^\s*function (\w+)", reporter, re.M) == ["playDisplayOops"]  # its one, distinct global
 
 
+def test_wall_is_three_across_with_no_live_blur_over_it(ctx):
+    import re
+
+    c, _ = ctx
+    css = re.search(r"<style>(.*?)</style>", get(c, "/display").text, re.S).group(1)
+    assert "grid-template-columns: repeat(3, 1fr)" in css  # not a minimum width: CSS width varies with pixel scaling
+    pill = re.search(r"\.pill \{(.*?)\}", css, re.S).group(1)
+    assert "backdrop-filter" not in pill  # it floats over the scrolling wall; a live blur made scrolling slow
+
+
 def test_now_gives_the_cover_and_state(ctx):
     c, player = ctx
     assert get(c, "/display/now").json == {"state": "playing", "cover": "al-1", "title": "T1",
