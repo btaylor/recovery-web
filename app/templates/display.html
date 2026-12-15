@@ -17,7 +17,9 @@
                  -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 
     /* Now playing: the cover over a blurred copy of itself, which fills whatever the square art doesn't. */
-    #now { position: fixed; inset: 0; }
+    /* touch-action: the page handles swipes on the art itself; otherwise the browser can claim the gesture
+       (and cancel it) before the finger lifts. */
+    #now { position: fixed; inset: 0; touch-action: none; }
     .layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; }
     .layer.shown { opacity: 1; }
     .layer.paused { opacity: .35; }
@@ -30,7 +32,7 @@
        the browser stops drawing it: transparent layers still cost, and the blurs here cost a lot. */
     #now { transition: transform .45s ease, opacity .45s ease, filter .35s ease, visibility 0s; }
     .info #now { filter: brightness(.35); }
-    #info { position: fixed; inset: 0; opacity: 0; visibility: hidden; pointer-events: none;
+    #info { position: fixed; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; touch-action: none;
             transition: opacity .35s ease, visibility 0s .35s; }
     .info #info { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .35s ease, visibility 0s; }
     .meta { position: absolute; left: 56px; right: 200px; bottom: 56px; text-shadow: 0 1px 12px rgba(0, 0, 0, .5); }
@@ -215,8 +217,13 @@
 
   let failures = 0;
 
-  async function poll() {
-    setTimeout(poll, POLL_MS);  // first, so nothing below can stop the polling
+  function poll() {
+    setTimeout(poll, POLL_MS);  // first, so nothing in refresh() can stop the polling
+    refresh();
+  }
+
+  // One look at what's playing; also called straight after a swipe, so the new track shows sooner.
+  async function refresh() {
     let np;
     try {
       const r = await fetch("/display/now", { cache: "no-store" });
@@ -323,9 +330,49 @@
     noteTimer = setTimeout(() => note.classList.remove("on"), 4000);
   }
 
+  // --- Swipe the art (or the details over it): left for the next track, right for the previous one ---
+  const SWIPE_PX = 80;    // how far a finger has to travel
+  const SWIPE_MS = 1000;  // a slower drag isn't a swipe
+  let swipeFrom = null, swiped = false;
+
+  document.addEventListener("pointerdown", e => {
+    const onArt = !document.body.classList.contains("browsing") && !e.target.closest("button");
+    swipeFrom = onArt ? { x: e.clientX, y: e.clientY, t: Date.now() } : null;
+  });
+  document.addEventListener("pointerup", e => {
+    if (!swipeFrom) return;
+    const dx = e.clientX - swipeFrom.x, dy = e.clientY - swipeFrom.y, quick = Date.now() - swipeFrom.t < SWIPE_MS;
+    swipeFrom = null;
+    if (!quick || Math.abs(dx) < SWIPE_PX || Math.abs(dx) < 2 * Math.abs(dy)) return;  // mostly sideways only
+    swiped = true;  // a mouse drag still ends in a click: it isn't a tap
+    setTimeout(() => { swiped = false; }, 400);
+    skip(dx < 0 ? "next" : "prev");
+  });
+  document.addEventListener("pointercancel", () => { swipeFrom = null; });
+
+  async function skip(direction) {
+    if (latest.state === "idle") return;
+    if (current) {  // the art gives a little in the swipe's direction, so the swipe registers straight away
+      const shift = direction === "next" ? "-6%" : "6%";
+      current.animate([{ transform: "none" }, { transform: `translateX(${shift})`, opacity: .5 }, { transform: "none" }],
+                      { duration: 450, easing: "ease-out" });
+    }
+    try {
+      const r = await fetch(`/display/track/${direction}`, { method: "POST", headers: { "X-Display": "1" } });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    } catch {
+      flash("Couldn't change the track.");
+      return;
+    }
+    setTimeout(refresh, 700);   // the speakers take a moment to move on
+    setTimeout(refresh, 2000);
+  }
+
   // Tapping the art shows the details; with nothing playing there are none, so it goes straight to the wall.
-  nowEl.addEventListener("click", () => (latest.state === "idle" ? openWall() : showInfo()));
-  info.addEventListener("click", e => { if (!e.target.closest("button")) hideInfo(); });
+  nowEl.addEventListener("click", () => {
+    if (!swiped) latest.state === "idle" ? openWall() : showInfo();
+  });
+  info.addEventListener("click", e => { if (!swiped && !e.target.closest("button")) hideInfo(); });
   document.getElementById("close").addEventListener("click", () => { hideInfo(); openWall(); });
   fav.addEventListener("click", toggleFav);
   document.getElementById("back").addEventListener("click", closeWall);

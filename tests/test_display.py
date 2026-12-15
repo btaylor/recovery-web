@@ -185,6 +185,33 @@ def test_favourite_needs_the_displays_header_and_the_home_network(ctx):
     player.star_current.assert_not_called()
 
 
+def track(c, direction, addr="192.168.1.20", headers={"X-Display": "1"}):
+    return c.post(f"/display/track/{direction}", environ_base={"REMOTE_ADDR": addr}, headers=headers)
+
+
+@pytest.mark.parametrize("direction", ["next", "prev"])
+def test_swipes_skip_tracks(ctx, direction):
+    c, _ = ctx
+    sonos = c.application.extensions["sonos"] = MagicMock()
+    assert track(c, direction).status_code == 204
+    sonos.transport.assert_called_once_with(direction)
+
+
+def test_track_only_goes_next_or_previous(ctx):
+    c, _ = ctx
+    sonos = c.application.extensions["sonos"] = MagicMock()
+    assert track(c, "toggle").status_code == 404  # pause isn't a swipe
+    sonos.transport.assert_not_called()
+
+
+def test_track_needs_the_displays_header_and_the_home_network(ctx):
+    c, _ = ctx
+    sonos = c.application.extensions["sonos"] = MagicMock()
+    assert track(c, "next", headers={}).status_code == 403
+    assert track(c, "next", addr="9.9.9.9").status_code == 403
+    sonos.transport.assert_not_called()
+
+
 def test_cover_is_served_under_display(ctx, monkeypatch):
     c, _ = ctx
     monkeypatch.setattr("app.navidrome._covers.get",

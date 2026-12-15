@@ -102,6 +102,16 @@ def play(album_id):
     return "", 204
 
 
+@bp.post("/track/<direction>")
+def track(direction):
+    """Next / previous track (a swipe on the art), as the main app's → and ← keys do."""
+    _from_the_display_only()
+    if direction not in ("next", "prev"):
+        abort(404)
+    current_app.extensions["sonos"].transport(direction)
+    return "", 204
+
+
 @bp.post("/star")
 def star():
     """Favourite / unfavourite what's playing. 404 if it isn't a song in the library (e.g. the radio)."""
