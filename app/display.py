@@ -112,6 +112,14 @@ def track(direction):
     return "", 204
 
 
+@bp.post("/playpause")
+def playpause():
+    """Pause if playing, play otherwise (the button in the middle of the track details)."""
+    _from_the_display_only()
+    current_app.extensions["sonos"].transport("toggle")
+    return "", 204
+
+
 @bp.post("/star")
 def star():
     """Favourite / unfavourite what's playing. 404 if it isn't a song in the library (e.g. the radio)."""

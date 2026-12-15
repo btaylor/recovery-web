@@ -90,7 +90,8 @@ Run a single worker (the Dockerfile does): the player remembers what it queued i
 `/display` shows what's playing in the house as full-screen album art, for an old tablet or a screen on
 the wall. It crossfades on each new track, dims while paused, and goes black when nothing is playing.
 Swipe left on the art for the next track, right for the previous one.
-Tap it to dim the art and show the track, artist and album, with ♥ to favourite the track; tap again
+Tap it to dim the art and show the track, artist and album, with play/pause, previous and next in the
+middle and ♥ to favourite the track; tap again
 (or leave it 15 seconds) to hide them. The ✕ there zooms out to a wall of big covers (the same shuffle
 as "All"); tap a cover to play that album to the current speaker group. The ‹ at the top left,
 or a minute untouched, zooms back in. With nothing playing, a tap goes straight to the wall.

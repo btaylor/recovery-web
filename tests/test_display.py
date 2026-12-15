@@ -219,6 +219,33 @@ def test_track_needs_the_displays_header_and_the_home_network(ctx):
     sonos.transport.assert_not_called()
 
 
+def playpause(c, addr="192.168.1.20", headers={"X-Display": "1"}):
+    return c.post("/display/playpause", environ_base={"REMOTE_ADDR": addr}, headers=headers)
+
+
+def test_playpause_toggles_the_speakers(ctx):
+    c, _ = ctx
+    sonos = c.application.extensions["sonos"] = MagicMock()
+    assert playpause(c).status_code == 204
+    sonos.transport.assert_called_once_with("toggle")
+
+
+def test_playpause_needs_the_displays_header_and_the_home_network(ctx):
+    c, _ = ctx
+    sonos = c.application.extensions["sonos"] = MagicMock()
+    assert playpause(c, headers={}).status_code == 403
+    assert playpause(c, addr="9.9.9.9").status_code == 403
+    sonos.transport.assert_not_called()
+
+
+def test_details_have_play_pause_previous_and_next(ctx):
+    c, _ = ctx
+    page = get(c, "/display").text
+    for button in ('id="prev"', 'id="toggle"', 'id="next"'):
+        assert button in page
+    assert "/display/playpause" in page
+
+
 def test_cover_is_served_under_display(ctx, monkeypatch):
     c, _ = ctx
     monkeypatch.setattr("app.navidrome._covers.get",

@@ -50,6 +50,21 @@
     #fav.on svg { fill: #ff375f; stroke: #ff375f; }
     #fav:active svg { transform: scale(.85); }
     #fav[hidden] { display: none; }
+    /* Play/pause in the middle, the easiest spot to hit from arm's length, with previous and next either
+       side (swiping does the same, but nobody would guess it). */
+    #controls { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+                display: flex; align-items: center; gap: 56px; }
+    #controls[hidden] { display: none; }
+    .ctl { width: 112px; height: 112px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center;
+           color: #fff; background: rgba(255, 255, 255, .14);
+           -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); transition: transform .15s ease; }
+    .ctl svg { width: 48px; height: 48px; fill: currentColor; stroke: currentColor; stroke-width: 2.4;
+               stroke-linecap: round; stroke-linejoin: round; }
+    .ctl:active { transform: scale(.9); }
+    #toggle { width: 168px; height: 168px; color: #111; background: rgba(255, 255, 255, .92); }
+    #toggle svg { width: 76px; height: 76px; stroke-width: 0; }
+    #toggle .i-play { margin-left: 8px; }  /* a triangle looks centred a little right of the middle */
+    #toggle.paused .i-pause, #toggle:not(.paused) .i-play { display: none; }
 
     /* The X zooms out to the wall: the art shrinks away as the wall settles into place. */
     /* The wall is only faded, never hidden: browsers don't lazy-load images in a hidden element, and don't
@@ -121,6 +136,18 @@
   <button id="close" class="round" aria-label="Browse albums">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
   </button>
+  <div id="controls">
+    <button id="prev" class="ctl" aria-label="Previous track">
+      <svg viewBox="0 0 24 24"><path d="M7 6v12M19 6.5v11a.6.6 0 0 1-.9.5L9.4 12.5a.6.6 0 0 1 0-1L18.1 6a.6.6 0 0 1 .9.5z"/></svg>
+    </button>
+    <button id="toggle" class="ctl" aria-label="Pause">
+      <svg class="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>
+      <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10.2-6.4a.8.8 0 0 0 0-1.4L9.2 4.9a.8.8 0 0 0-1.2.7z"/></svg>
+    </button>
+    <button id="next" class="ctl" aria-label="Next track">
+      <svg viewBox="0 0 24 24"><path d="M17 6v12M5 6.5v11a.6.6 0 0 0 .9.5l8.7-5.5a.6.6 0 0 0 0-1L5.9 6a.6.6 0 0 0-.9.5z"/></svg>
+    </button>
+  </div>
   <button id="fav" class="round" aria-label="Favourite" aria-pressed="false">
     <svg viewBox="0 0 24 24" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.5 7.8 3.6 4.5 7 4.5c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.4 0 5.5 3.3 4.3 6.6-1.8 4.8-9.3 9.4-9.3 9.4z"/></svg>
   </button>
@@ -145,6 +172,7 @@
   const grid = document.getElementById("grid"), more = document.getElementById("more");
   const note = document.getElementById("note"), info = document.getElementById("info");
   const fav = document.getElementById("fav");
+  const controls = document.getElementById("controls"), toggle = document.getElementById("toggle");
   const INFO_MS = 15000;           // the track details hide again after this long untouched
 
   // Cover sizes from a few fixed steps, so the server and browser caches are shared with the main app.
@@ -189,13 +217,20 @@
 
   // --- Track details: tap the art to dim it and see what's playing; tap again (or wait) to hide them ---
   let latest = { state: "idle" }, infoTimer, starring = false;
+  // After a play/pause tap, what the display shows until the speakers have caught up (they report the
+  // old state for a moment, and the button and the art would flick back).
+  let pauseHold = null;
+  const PAUSE_HOLD_MS = 4000;
 
   function update(np) {
+    if (pauseHold && Date.now() < pauseHold.until && np.state !== "idle") np = { ...np, state: pauseHold.state };
     latest = np;
     document.getElementById("title").textContent = np.title || "";
     document.getElementById("artist").textContent = np.artist || "";
     document.getElementById("album").textContent = np.album || "";
     fav.hidden = np.state === "idle";
+    controls.hidden = np.state === "idle";
+    setPaused(np.state === "paused");
     if (!starring) setFav(!!np.starred);
     if (np.state === "idle") hideInfo();  // nothing left to describe
     show(np);
@@ -215,6 +250,28 @@
   function hideInfo() {
     document.body.classList.remove("info");
     clearTimeout(infoTimer);
+  }
+
+  function setPaused(paused) {
+    toggle.classList.toggle("paused", paused);
+    toggle.setAttribute("aria-label", paused ? "Play" : "Pause");
+  }
+
+  async function togglePlay() {
+    showInfo();  // keeps the details up while you're using them
+    const was = latest.state;
+    pauseHold = { state: was === "paused" ? "playing" : "paused", until: Date.now() + PAUSE_HOLD_MS };
+    update(latest);  // the button and the art's dimming switch straight away
+    try {
+      const r = await fetch("/display/playpause", { method: "POST", headers: { "X-Display": "1" } });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    } catch {
+      pauseHold = null;
+      update({ ...latest, state: was });
+      flash("Couldn't reach the speakers.");
+      return;
+    }
+    setTimeout(refresh, PAUSE_HOLD_MS + 200);  // then believe the speakers again
   }
 
   async function toggleFav() {
@@ -399,6 +456,9 @@
   info.addEventListener("click", e => { if (!swiped && !e.target.closest("button")) hideInfo(); });
   document.getElementById("close").addEventListener("click", () => { hideInfo(); openWall(); });
   fav.addEventListener("click", toggleFav);
+  toggle.addEventListener("click", togglePlay);
+  document.getElementById("prev").addEventListener("click", () => { showInfo(); skip("prev"); });
+  document.getElementById("next").addEventListener("click", () => { showInfo(); skip("next"); });
   document.getElementById("back").addEventListener("click", closeWall);
   for (const type of ["pointerdown", "scroll", "wheel"]) wall.addEventListener(type, stillHere, { passive: true });
 
