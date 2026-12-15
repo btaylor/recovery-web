@@ -65,7 +65,27 @@
     .browsing #back { opacity: 1; pointer-events: auto; }
     #note { top: 32px; opacity: 0; pointer-events: none; }
     #note.on { opacity: 1; }
+    #oops { position: fixed; left: 24px; right: 24px; bottom: 24px; padding: 16px 20px; border-radius: 16px;
+            background: #3a0d14; color: #fff; font: 500 16px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
+    #oops[hidden] { display: none; }
   </style>
+  <!-- Its own script, before the display's: a wall screen has no developer tools, so any script error
+       (even one that stops the display's script from running at all) is shown on screen instead. -->
+  <script>
+    // kind "network" clears itself once Play answers again; script errors stay up.
+    function oops(text, kind) {
+      var el = document.getElementById("oops");
+      if (!el) return setTimeout(function () { oops(text, kind); }, 200);  // the page isn't built yet
+      if (kind === "network" && !el.hidden && el.getAttribute("data-kind") !== "network") return;
+      el.textContent = text + "\n" + navigator.userAgent;
+      el.setAttribute("data-kind", kind || "error");
+      el.hidden = false;
+    }
+    window.addEventListener("error", function (e) {
+      if (e.message) oops("Display error: " + e.message + " (line " + e.lineno + ")");
+    });
+    window.addEventListener("unhandledrejection", function (e) { oops("Display error: " + e.reason); });
+  </script>
 </head>
 <body>
 <div id="now" role="button" aria-label="Show what's playing"></div>
@@ -81,6 +101,7 @@
 <div id="wall" aria-label="Albums"><div id="grid"></div><div id="more"></div></div>
 <button id="back" class="pill">Now playing</button>
 <div id="note" class="pill" role="status"></div>
+<div id="oops" role="alert" hidden></div>
 <script>
   const POLL_MS = 5000;
   const IDLE_MS = 60000;           // the wall goes back to the art after a minute untouched
@@ -122,6 +143,7 @@
     layer.querySelector(".backdrop").style.backgroundImage = `url("${src}")`;
     const img = layer.querySelector(".art");
     img.alt = [np.album, np.artist].filter(Boolean).join(" by ");
+    img.onerror = () => { if (shownCover === cover) oops(`Couldn't load the cover: ${src}`); };
     img.onload = () => {
       if (shownCover !== cover) return layer.remove();  // a newer track arrived while this one loaded
       nowEl.append(layer);
@@ -178,18 +200,25 @@
     starring = false;
   }
 
+  let failures = 0;
+
   async function poll() {
+    setTimeout(poll, POLL_MS);  // first, so nothing below can stop the polling
+    let np;
     try {
       const r = await fetch("/display/now", { cache: "no-store" });
-      // Just after picking an album the speakers still report the old track for a moment: don't flick back to it.
-      if (r.ok) {
-        const np = await r.json();
-        if (!held || Date.now() > held.until || np.cover === held.cover) { held = null; update(np); }
-      }
-    } catch {
-      // network blip: keep showing what's there
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      np = await r.json();
+      failures = 0;
+    } catch (e) {
+      // A blip keeps showing what's there; a run of them (a login page in the way, Play down) is reported.
+      if (++failures === 3) oops(`Can't get what's playing from /display/now: ${e.message || e}`, "network");
+      return;
     }
-    setTimeout(poll, POLL_MS);
+    const box = document.getElementById("oops");
+    if (box.getAttribute("data-kind") === "network") box.hidden = true;
+    // Just after picking an album the speakers still report the old track for a moment: don't flick back to it.
+    if (!held || Date.now() > held.until || np.cover === held.cover) { held = null; update(np); }
   }
   poll();
 
