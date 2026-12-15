@@ -85,6 +85,39 @@ Run a single worker (the Dockerfile does): the player remembers what it queued i
 - **Desktop keys:** space play/pause, ←/→ previous/next, `+`/`-` volume. (Browsers can't see hardware
   volume keys, so those aren't supported.)
 
+## Always-on display
+
+`/display` shows what's playing in the house as full-screen album art, for an old tablet or a screen on
+the wall. It crossfades on each new track, dims while paused, and goes black when nothing is playing.
+It needs no login, so **it only answers the home network**: a request from anywhere else gets a 403,
+even with a valid login. "Home" means 10.x, 172.16–31.x, 192.168.x, the machine itself, and IPv6
+local addresses. Tailscale's 100.64.x addresses count as outside.
+
+Behind a reverse proxy, Play judges a request by the address the proxy adds last to
+`X-Forwarded-For` (nginx, Traefik and Caddy all do this by default). Everything the page loads lives
+under `/display`, so one Authelia rule covers it. Put these above your other rules for Play's domain:
+
+```yaml
+access_control:
+  rules:
+    - domain: play.example.com
+      resources: ['^/display([/?].*)?$']
+      networks: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']
+      policy: bypass   # no login at home
+    - domain: play.example.com
+      resources: ['^/display([/?].*)?$']
+      policy: deny     # and nothing from outside (Play refuses these too)
+```
+
+Alternatively, point the display straight at the app on the LAN (`http://<host>:8000/display`), which
+skips the proxy entirely. Either way:
+- If your router sends LAN traffic for the public hostname out and back in ("hairpin NAT"), the proxy
+  can see the router's or the public address instead of the tablet's. If the display gets a 403 at home,
+  that's the likely cause: use the LAN address, or a local DNS entry for the hostname.
+- Over HTTPS the page asks the browser to keep the screen awake. Plain HTTP doesn't allow that, so set
+  the device's own auto-lock to never.
+- On an iPad, Share → Add to Home Screen opens it full screen with no browser chrome.
+
 ## Install it as an app
 
 Play is an installable web app (it has a manifest and icons, and no service worker):
@@ -127,5 +160,6 @@ also no offline mode, since the app is only a remote control and needs the serve
 - `app/player.py` – playback orchestration: album/playlist + mix, "stop after", status for the pollers, ♥.
 - `app/routes.py`, `app/templates/`, `app/static/` – the UI. Pages are server-rendered; htmx swaps
   fragments (`/albums`, `/album/<id>`, `/player`, `/now/top`, `/mixer`, ...).
+- `app/display.py`, `app/templates/display.html` – the always-on display, home network only.
 - `app/errors.py` – maps library exceptions to what the user sees.
 - `tests/` – unit tests with mocked Navidrome and Sonos.

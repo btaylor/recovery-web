@@ -15,9 +15,10 @@ def create_app(config: Config | None = None) -> Flask:
     app.extensions["player"] = Player(app.extensions["nd"], app.extensions["sonos"])
     app.extensions["shuffle"] = TasteShuffle()
 
-    from . import errors
+    from . import display, errors
     from .routes import bp
 
     errors.register(app)
     app.register_blueprint(bp)
+    app.register_blueprint(display.bp)
     return app
