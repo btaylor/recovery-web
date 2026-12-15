@@ -66,7 +66,8 @@ def now():
     state = SHOWN.get(st["state"], "idle") if st else "idle"
     if state == "idle" or not st.get("cover"):
         return jsonify(state="idle", cover=None)
-    return jsonify(state=state, cover=st["cover"], title=st["title"], artist=st["artist"], album=st["album"])
+    return jsonify(state=state, cover=st["cover"], title=st["title"], artist=st["artist"], album=st["album"],
+                   starred=bool(st.get("starred")))
 
 
 @bp.get("/albums")
@@ -82,20 +83,33 @@ def albums():
     )
 
 
-@bp.post("/play/<album_id>")
-def play(album_id):
-    """Play an album to the house's current group, as the main app does for a device with no room of its own.
-
-    Only the display's own script can call this: it sends a custom header, which a page on another site
-    can't send here without a CORS preflight this app never answers. Without that, any web page open on
-    a home device could start music on the speakers."""
+def _from_the_display_only():
+    """Actions only the display's own script can call: it sends a custom header, which a page on another
+    site can't send here without a CORS preflight this app never answers. Without it, any web page open
+    on a home device could start music on the speakers."""
     if request.headers.get("X-Display") != "1":
         abort(403)
+
+
+@bp.post("/play/<album_id>")
+def play(album_id):
+    """Play an album to the house's current group, as the main app does for a device with no room of its own."""
+    _from_the_display_only()
     try:
         current_app.extensions["player"].play_album(album_id)
     except NoRoom as e:
         return str(e), 409, {"Content-Type": "text/plain; charset=utf-8"}
     return "", 204
+
+
+@bp.post("/star")
+def star():
+    """Favourite / unfavourite what's playing. 404 if it isn't a song in the library (e.g. the radio)."""
+    _from_the_display_only()
+    starred = current_app.extensions["player"].star_current()
+    if starred is None:
+        abort(404)
+    return jsonify(starred=starred)
 
 
 bp.add_url_rule("/cover/<cover_id>", "cover", routes.cover)  # the main cover proxy, under /display

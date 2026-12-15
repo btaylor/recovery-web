@@ -17,7 +17,7 @@
                  -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 
     /* Now playing: the cover over a blurred copy of itself, which fills whatever the square art doesn't. */
-    #now { position: fixed; inset: 0; transition: transform .45s ease, opacity .45s ease; }
+    #now { position: fixed; inset: 0; }
     .layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; }
     .layer.shown { opacity: 1; }
     .layer.paused { opacity: .35; }
@@ -25,7 +25,28 @@
                 filter: blur(60px) brightness(.45) saturate(1.2); transform: translateZ(0); }
     .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 
-    /* Tapping it zooms out to the wall: the art shrinks away as the wall settles into place. */
+    /* Tapping the art dims it and shows what's playing, a favourite button and a way to the wall. */
+    #now { transition: transform .45s ease, opacity .45s ease, filter .35s ease; }
+    .info #now { filter: brightness(.35); }
+    #info { position: fixed; inset: 0; opacity: 0; pointer-events: none; transition: opacity .35s ease; }
+    .info #info { opacity: 1; pointer-events: auto; }
+    .meta { position: absolute; left: 56px; right: 200px; bottom: 56px; text-shadow: 0 1px 12px rgba(0, 0, 0, .5); }
+    .meta div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #title { font-size: 46px; font-weight: 700; letter-spacing: -.01em; }
+    #artist { font-size: 30px; font-weight: 500; margin-top: 8px; }
+    #album { font-size: 26px; font-weight: 400; margin-top: 4px; color: rgba(255, 255, 255, .7); }
+    .round { position: absolute; width: 88px; height: 88px; border-radius: 50%; border: 0; padding: 0;
+             display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, .14);
+             -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+    .round svg { width: 40px; height: 40px; }
+    #close { top: 48px; right: 48px; }
+    #fav { bottom: 48px; right: 48px; }
+    #fav svg { fill: none; stroke: currentColor; stroke-width: 2; transition: transform .15s ease; }
+    #fav.on svg { fill: #ff375f; stroke: #ff375f; }
+    #fav:active svg { transform: scale(.85); }
+    #fav[hidden] { display: none; }
+
+    /* The X zooms out to the wall: the art shrinks away as the wall settles into place. */
     #wall { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
             opacity: 0; transform: scale(1.12); pointer-events: none; transition: transform .45s ease, opacity .45s ease; }
     .browsing #now { transform: scale(.6); opacity: 0; pointer-events: none; }
@@ -47,7 +68,16 @@
   </style>
 </head>
 <body>
-<div id="now" role="button" aria-label="Browse albums"></div>
+<div id="now" role="button" aria-label="Show what's playing"></div>
+<div id="info">
+  <div class="meta"><div id="title"></div><div id="artist"></div><div id="album"></div></div>
+  <button id="close" class="round" aria-label="Browse albums">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <button id="fav" class="round" aria-label="Favourite" aria-pressed="false">
+    <svg viewBox="0 0 24 24" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.5 7.8 3.6 4.5 7 4.5c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.4 0 5.5 3.3 4.3 6.6-1.8 4.8-9.3 9.4-9.3 9.4z"/></svg>
+  </button>
+</div>
 <div id="wall" aria-label="Albums"><div id="grid"></div><div id="more"></div></div>
 <button id="back" class="pill">Now playing</button>
 <div id="note" class="pill" role="status"></div>
@@ -59,7 +89,9 @@
 
   const nowEl = document.getElementById("now"), wall = document.getElementById("wall");
   const grid = document.getElementById("grid"), more = document.getElementById("more");
-  const note = document.getElementById("note");
+  const note = document.getElementById("note"), info = document.getElementById("info");
+  const fav = document.getElementById("fav");
+  const INFO_MS = 15000;           // the track details hide again after this long untouched
 
   // Cover sizes from a few fixed steps, so the server and browser caches are shared with the main app.
   const dpr = devicePixelRatio || 1;
@@ -100,13 +132,59 @@
     img.src = src;
   }
 
+  // --- Track details: tap the art to dim it and see what's playing; tap again (or wait) to hide them ---
+  let latest = { state: "idle" }, infoTimer, starring = false;
+
+  function update(np) {
+    latest = np;
+    document.getElementById("title").textContent = np.title || "";
+    document.getElementById("artist").textContent = np.artist || "";
+    document.getElementById("album").textContent = np.album || "";
+    fav.hidden = np.state === "idle";
+    if (!starring) setFav(!!np.starred);
+    if (np.state === "idle") hideInfo();  // nothing left to describe
+    show(np);
+  }
+
+  function setFav(on) {
+    fav.classList.toggle("on", on);
+    fav.setAttribute("aria-pressed", on);
+  }
+
+  function showInfo() {
+    document.body.classList.add("info");
+    clearTimeout(infoTimer);
+    infoTimer = setTimeout(hideInfo, INFO_MS);
+  }
+
+  function hideInfo() {
+    document.body.classList.remove("info");
+    clearTimeout(infoTimer);
+  }
+
+  async function toggleFav() {
+    showInfo();  // keeps the details up while you're using them
+    const was = fav.classList.contains("on");
+    setFav(!was);  // straight away; put back if Navidrome says otherwise
+    starring = true;
+    try {
+      const r = await fetch("/display/star", { method: "POST", headers: { "X-Display": "1" } });
+      if (r.ok) setFav((await r.json()).starred);
+      else { setFav(was); flash(r.status === 404 ? "This track isn't in the library." : "Couldn't change the favourite."); }
+    } catch {
+      setFav(was);
+      flash("Couldn't reach Play.");
+    }
+    starring = false;
+  }
+
   async function poll() {
     try {
       const r = await fetch("/display/now", { cache: "no-store" });
       // Just after picking an album the speakers still report the old track for a moment: don't flick back to it.
       if (r.ok) {
         const np = await r.json();
-        if (!held || Date.now() > held.until || np.cover === held.cover) { held = null; show(np); }
+        if (!held || Date.now() > held.until || np.cover === held.cover) { held = null; update(np); }
       }
     } catch {
       // network blip: keep showing what's there
@@ -185,7 +263,7 @@
         return;
       }
       held = { cover: a.cover, until: Date.now() + HOLD_MS };
-      show({ state: "playing", cover: a.cover, album: a.name, artist: a.artist });
+      update({ state: "playing", cover: a.cover, title: "", album: a.name, artist: a.artist, starred: false });
       closeWall();
     } catch {
       flash("Couldn't reach Play.");
@@ -202,7 +280,11 @@
     noteTimer = setTimeout(() => note.classList.remove("on"), 4000);
   }
 
-  nowEl.addEventListener("click", openWall);
+  // Tapping the art shows the details; with nothing playing there are none, so it goes straight to the wall.
+  nowEl.addEventListener("click", () => (latest.state === "idle" ? openWall() : showInfo()));
+  info.addEventListener("click", e => { if (!e.target.closest("button")) hideInfo(); });
+  document.getElementById("close").addEventListener("click", () => { hideInfo(); openWall(); });
+  fav.addEventListener("click", toggleFav);
   document.getElementById("back").addEventListener("click", closeWall);
   for (const type of ["pointerdown", "scroll", "wheel"]) wall.addEventListener(type, stillHere, { passive: true });
 

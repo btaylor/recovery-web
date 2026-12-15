@@ -68,7 +68,9 @@ def test_page_is_self_contained_under_display(ctx):
 def test_now_gives_the_cover_and_state(ctx):
     c, player = ctx
     assert get(c, "/display/now").json == {"state": "playing", "cover": "al-1", "title": "T1",
-                                           "artist": "A", "album": "Blue Hour"}
+                                           "artist": "A", "album": "Blue Hour", "starred": False}
+    player.status.return_value = dict(NP, starred="2026-12-01T10:00:00Z")  # Navidrome's field is a timestamp
+    assert get(c, "/display/now").json["starred"] is True
     player.status.return_value = dict(NP, state="PAUSED_PLAYBACK")
     assert get(c, "/display/now").json["state"] == "paused"
 
@@ -135,6 +137,31 @@ def test_play_with_no_speaker_says_so(ctx):
     player.play_album.side_effect = NoRoom("Pick a room first.")
     r = play(c)
     assert r.status_code == 409 and r.text == "Pick a room first."
+
+
+def star(c, addr="192.168.1.20", headers={"X-Display": "1"}):
+    return c.post("/display/star", environ_base={"REMOTE_ADDR": addr}, headers=headers)
+
+
+def test_favourite_toggles_whats_playing_and_says_the_new_state(ctx):
+    c, player = ctx
+    player.star_current.return_value = True
+    assert star(c).json == {"starred": True}
+    player.star_current.return_value = False
+    assert star(c).json == {"starred": False}
+
+
+def test_favourite_of_something_not_in_the_library_is_a_404(ctx):
+    c, player = ctx
+    player.star_current.return_value = None  # e.g. the radio, or nothing playing
+    assert star(c).status_code == 404
+
+
+def test_favourite_needs_the_displays_header_and_the_home_network(ctx):
+    c, player = ctx
+    assert star(c, headers={}).status_code == 403
+    assert star(c, addr="9.9.9.9").status_code == 403
+    player.star_current.assert_not_called()
 
 
 def test_cover_is_served_under_display(ctx, monkeypatch):

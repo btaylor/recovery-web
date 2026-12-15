@@ -157,10 +157,10 @@ class Player:
         song.starred = "1" if new else None  # any truthy value reads as starred; the real field is a timestamp
         return new
 
-    def star_current(self) -> None:
+    def star_current(self) -> bool | None:
+        """Favourite / unfavourite what's playing; its new state, or None if it isn't a library song."""
         np = self.sonos.now_playing()
         if not np:
-            return
+            return None
         song = self.queued_song(np) or self._library_song(np)
-        if song:
-            self.toggle_star(song)
+        return self.toggle_star(song) if song else None

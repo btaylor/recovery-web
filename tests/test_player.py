@@ -195,6 +195,12 @@ def test_status_has_progress_source_and_position_in_source(p):
 
 def test_star_current(p):
     p.play_album("al")
-    p.star_current()
+    assert p.star_current() is True                 # the new state, for the display's heart
     p.nd.star.assert_called_once_with(["s1"])
     assert p.songs[0].starred  # so status() reflects it on the very next poll, no extra call needed
+    assert p.star_current() is False
+
+
+def test_star_current_with_nothing_to_star_says_so(p):
+    p.sonos.now_playing.return_value = None
+    assert p.star_current() is None
