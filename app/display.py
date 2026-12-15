@@ -66,8 +66,11 @@ def now():
     state = SHOWN.get(st["state"], "idle") if st else "idle"
     if state == "idle" or not st.get("cover"):
         return jsonify(state="idle", cover=None)
-    return jsonify(state=state, cover=st["cover"], title=st["title"], artist=st["artist"], album=st["album"],
-                   starred=bool(st.get("starred")))
+    # Navidrome gives every song its own cover id, even when the whole album shares one picture: the album
+    # tells the display when the art has really changed, so it doesn't crossfade to the same cover.
+    album_id = getattr(st.get("song"), "album_id", None)
+    return jsonify(state=state, cover=st["cover"], album_id=album_id, title=st["title"], artist=st["artist"],
+                   album=st["album"], starred=bool(st.get("starred")))
 
 
 @bp.get("/albums")

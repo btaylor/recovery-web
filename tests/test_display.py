@@ -93,9 +93,19 @@ def test_a_tapped_cover_shows_it_is_loading_and_other_taps_wait(ctx):
     assert "if (starting) return;" in page  # a second tap mid-load mustn't send a second album
 
 
+def test_now_names_the_album_so_a_new_track_on_it_keeps_the_same_art(ctx):
+    c, player = ctx
+    # Navidrome's per-song cover ids differ track to track, even when the album shares one picture.
+    for cover in ("mf-1_abc", "mf-2_def"):
+        player.status.return_value = dict(NP, cover=cover, song=NS(album_id="al-blue"))
+        assert get(c, "/display/now").json["album_id"] == "al-blue"
+    page = get(c, "/display").text
+    assert "if (art === shownArt)" in page  # the page compares the art, not the cover id
+
+
 def test_now_gives_the_cover_and_state(ctx):
     c, player = ctx
-    assert get(c, "/display/now").json == {"state": "playing", "cover": "al-1", "title": "T1",
+    assert get(c, "/display/now").json == {"state": "playing", "cover": "al-1", "album_id": None, "title": "T1",
                                            "artist": "A", "album": "Blue Hour", "starred": False}
     player.status.return_value = dict(NP, starred="2026-12-01T10:00:00Z")  # Navidrome's field is a timestamp
     assert get(c, "/display/now").json["starred"] is True

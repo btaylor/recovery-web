@@ -184,15 +184,19 @@
   const coverUrl = (id, size) => `/display/cover/${encodeURIComponent(id)}?size=${size}`;
 
   // --- Now playing: crossfades to each new cover; dims while paused and goes black when idle ---
-  let current = null, shownCover = null, held = null;
+  let current = null, shownArt = null, held = null;
+
+  // What the art is, for telling when it has really changed: the album where there is one (every song
+  // has its own cover id, even when the album shares one picture), otherwise the cover itself.
+  const artOf = np => (np.state === "idle" || !np.cover ? null : np.album_id ? `album:${np.album_id}` : np.cover);
 
   function show(np) {
-    const cover = np.state === "idle" ? null : np.cover;
-    if (cover === shownCover) {
+    const art = artOf(np), cover = art && np.cover;
+    if (art === shownArt) {  // the same picture (a new track on the same album, or a pause): no crossfade
       if (current) current.classList.toggle("paused", np.state === "paused");
       return;
     }
-    shownCover = cover;
+    shownArt = art;
     const old = current;
     current = null;
     if (old) { old.classList.remove("shown", "paused"); setTimeout(() => old.remove(), 1300); }
@@ -204,9 +208,9 @@
     layer.querySelector(".backdrop").style.backgroundImage = `url("${src}")`;
     const img = layer.querySelector(".art");
     img.alt = [np.album, np.artist].filter(Boolean).join(" by ");
-    img.onerror = () => { if (shownCover === cover) playDisplayOops(`Couldn't load the cover: ${src}`); };
+    img.onerror = () => { if (shownArt === art) playDisplayOops(`Couldn't load the cover: ${src}`); };
     img.onload = () => {
-      if (shownCover !== cover) return layer.remove();  // a newer track arrived while this one loaded
+      if (shownArt !== art) return layer.remove();  // newer art arrived while this one loaded
       nowEl.append(layer);
       requestAnimationFrame(() => layer.classList.add("shown"));
       layer.classList.toggle("paused", np.state === "paused");
@@ -313,7 +317,7 @@
     const box = document.getElementById("oops");
     if (box.getAttribute("data-kind") === "network") box.hidden = true;
     // Just after picking an album the speakers still report the old track for a moment: don't flick back to it.
-    if (!held || Date.now() > held.until || np.cover === held.cover) { held = null; update(np); }
+    if (!held || Date.now() > held.until || artOf(np) === held.art) { held = null; update(np); }
   }
   poll();
 
@@ -392,8 +396,11 @@
         flash(r.status === 409 ? await r.text() : "Couldn't play that album.");
         return;
       }
-      held = { cover: a.cover, until: Date.now() + HOLD_MS };
-      update({ state: "playing", cover: a.cover, title: "", album: a.name, artist: a.artist, starred: false });
+      // The album's cover straight away; the speakers' first track is the same album, so no second fade.
+      const picked = { state: "playing", cover: a.cover, album_id: a.id, title: "", album: a.name, artist: a.artist,
+                       starred: false };
+      held = { art: artOf(picked), until: Date.now() + HOLD_MS };
+      update(picked);
       closeWall();
     } catch {
       flash("Couldn't reach Play.");
