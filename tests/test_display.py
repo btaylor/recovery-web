@@ -265,6 +265,17 @@ def test_details_have_play_pause_previous_and_next(ctx):
     assert "/display/playpause" in page
 
 
+def test_kiosk_satellite_screensaver_is_held_off_only_while_music_plays(ctx):
+    """In Kiosk Satellite the app's own screensaver blanks the screen; the page holds it off while
+    playing (and for a while after a pause) and dismisses it when music starts."""
+    c, _ = ctx
+    page = get(c, "/display").text
+    assert "window.kioskSatellite" in page
+    assert 'kioskCall("setInteractionActive", hold, "media")' in page
+    assert 'kioskCall("stopScreensaver")' in page
+    assert "PAUSE_SLEEP_MS" in page
+
+
 def test_cover_is_served_under_display(ctx, monkeypatch):
     c, _ = ctx
     monkeypatch.setattr("app.navidrome._covers.get",

@@ -123,6 +123,12 @@ skips the proxy entirely. Either way:
 - Over HTTPS the page asks the browser to keep the screen awake. Plain HTTP doesn't allow that, so set
   the device's own auto-lock to never.
 - On an iPad, Share → Add to Home Screen opens it full screen with no browser chrome.
+- In [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite), the screen can go dark when
+  nothing is playing. Turn its screensaver on, choose **Black**, and set the idle timeout (a minute or
+  so). The page holds the screensaver off while music plays and for 5 minutes after a pause. Starting
+  music anywhere in the house dismisses it, and so does a touch. Leave **Turn screen off after** at 0:
+  the screensaver keeps the page running underneath, so it notices music starting, but a powered-off
+  panel may not.
 
 ## Install it as an app
 

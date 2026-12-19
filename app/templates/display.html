@@ -246,6 +246,29 @@
     if (!starring) setFav(!!np.starred);
     if (np.state === "idle") hideInfo();  // nothing left to describe
     show(np);
+    screensaverFor(np.state);
+  }
+
+  // --- Kiosk Satellite: its screensaver (set to Black) blanks the screen when nothing is playing ---
+  // The app counts its own idle time from the last touch and wakes on a touch; the page only holds it off
+  // while music plays (and for a while after a pause), and dismisses it when music starts.
+  const kiosk = window.kioskSatellite;
+  const PAUSE_SLEEP_MS = 5 * 60 * 1000;  // a pause keeps the screen on this long, in case it's a short one
+  let holdingOff = null, wasPlaying = false, pausedAt = 0;
+
+  function kioskCall(name, ...args) {
+    try { if (kiosk && typeof kiosk[name] === "function") kiosk[name](...args); }
+    catch { /* an older app version without this call: its screensaver just runs on its own timer */ }
+  }
+
+  function screensaverFor(state) {
+    if (!kiosk) return;
+    const playing = state === "playing";
+    if (playing && !wasPlaying) { kioskCall("stopScreensaver"); kioskCall("screenOn"); }
+    wasPlaying = playing;
+    pausedAt = state === "paused" ? pausedAt || Date.now() : 0;
+    const hold = playing || (state === "paused" && Date.now() - pausedAt < PAUSE_SLEEP_MS);
+    if (hold !== holdingOff) { holdingOff = hold; kioskCall("setInteractionActive", hold, "media"); }
   }
 
   function setFav(on) {
