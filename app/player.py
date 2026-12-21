@@ -44,6 +44,10 @@ class Player:
         p = self.nd.get_playlist(playlist_id)
         self._play(p.entry, start, follow_on, p.name)
 
+    def play_songs(self, songs, label: str, follow_on: bool | None = None) -> None:
+        """Play a list of library songs (a track, an artist's songs, a genre), then the mix as usual."""
+        self._play(list(songs), 0, follow_on, label)
+
     def _play(self, songs, start, follow_on, label=""):
         if not songs:  # e.g. an empty playlist
             return

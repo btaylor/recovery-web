@@ -14,6 +14,7 @@ class Config:
     navidrome_user: str
     navidrome_password: str
     state_dir: str
+    voice_token: str = ""  # shared secret for /voice (Home Assistant); unset turns /voice off
 
     @classmethod
     def from_env(cls, env=None) -> "Config":
@@ -28,4 +29,5 @@ class Config:
             navidrome_user=env["ND_USER"],
             navidrome_password=env["ND_PASS"],
             state_dir=env.get("STATE_DIR", "./data"),
+            voice_token=env.get("VOICE_TOKEN", ""),
         )

@@ -1,0 +1,112 @@
+blueprint:
+  name: Play music by voice (Play, Navidrome and Sonos)
+  description: >
+    Say "play the Who", "put on Kind of Blue" or "play some jazz" to a voice assistant, and Play finds
+    it in your Navidrome library and plays it on the Sonos speakers in the room you asked in.
+
+
+    An AI Task (the default one, under Settings → System → General → AI suggestions) works out what
+    the request is: an artist, an album, a track, a playlist or a genre. Without one, Play guesses
+    from the words alone, which covers most requests.
+
+
+    Needs a `rest_command` named `play_music` that calls Play's /voice/play. See "Voice assistant" in
+    Play's README.
+  domain: automation
+  author: recovery-web
+  homeassistant:
+    min_version: 2025.7.0
+  input:
+    sentences:
+      name: Sentences
+      description: >
+        What starts a request. `{query}` is the music asked for. These are checked before Home
+        Assistant's own sentences, so "play {query}" takes "play" for itself.
+      default:
+        - "play {query}"
+        - "put on {query}"
+        - "listen to {query}"
+      selector:
+        text:
+          multiple: true
+
+mode: queued
+max: 3
+
+triggers:
+  - trigger: conversation
+    command: !input sentences
+
+variables:
+  query: "{{ trigger.slots.query }}"
+  # Play uses the room the satellite is in, if a Sonos room has the same name as its area.
+  room: "{{ area_name(trigger.device_id) or '' if trigger.device_id else '' }}"
+
+actions:
+  - alias: Work out what is being asked for
+    action: ai_task.generate_data
+    continue_on_error: true  # no AI Task set up, or it failed: Play guesses from the words
+    data:
+      task_name: Music request
+      instructions: >
+        Someone asked a voice assistant to play this from their music library: "{{ query }}".
+        Work out what they want. kind is "artist" for an artist or band, "album" for an album,
+        "track" for one song, "playlist" for one of their playlists, or "genre" for a style of
+        music like jazz or rock. Fill in the names that were said, spelled the way the artist or
+        record is usually written (for example "AC/DC", "Who's Next"). Leave a field empty if it
+        wasn't said. If you can't tell whether it's an artist or an album, choose artist. Don't
+        guess names that weren't said, and don't add an artist to a track or album unless it was said.
+      structure:
+        kind:
+          description: What is being asked for.
+          required: true
+          selector:
+            select:
+              options: [artist, album, track, playlist, genre]
+        artist:
+          description: The artist or band, if one was said.
+          selector:
+            text:
+        album:
+          description: The album's title, if an album was asked for.
+          selector:
+            text:
+        track:
+          description: The song's title, if a song was asked for.
+          selector:
+            text:
+        playlist:
+          description: The playlist's name, if a playlist was asked for.
+          selector:
+            text:
+        genre:
+          description: The genre, if a genre was asked for.
+          selector:
+            text:
+    response_variable: decoded
+
+  - variables:
+      ask: "{{ decoded.data if decoded is defined and decoded.data is mapping else {} }}"
+
+  - alias: Ask Play to play it
+    action: rest_command.play_music
+    continue_on_error: true
+    data:
+      query: "{{ query }}"
+      room: "{{ room }}"
+      kind: "{{ ask.get('kind') or '' }}"
+      artist: "{{ ask.get('artist') or '' }}"
+      album: "{{ ask.get('album') or '' }}"
+      track: "{{ ask.get('track') or '' }}"
+      playlist: "{{ ask.get('playlist') or '' }}"
+      genre: "{{ ask.get('genre') or '' }}"
+    response_variable: played
+
+  - set_conversation_response: >
+      {% if played is defined and played.status == 200 and played.content is mapping %}
+        {{ played.content.spoken }}
+      {% elif played is defined and played.status == 401 %}
+        Play didn't accept the voice token. Check VOICE_TOKEN.
+      {% else %}
+        Sorry, I couldn't reach Play.
+      {% endif %}

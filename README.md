@@ -24,6 +24,7 @@ Set these in the environment (copy `.env.example` to `.env`):
 | `ND_PASS` | yes | |
 | `STATE_DIR` | no | where the playback group is saved (default `./data`, `/data` in Docker) |
 | `PORT` | no | default 8000 (Docker) |
+| `VOICE_TOKEN` | no | a long random secret for Home Assistant's voice requests (see [Voice assistant](#voice-assistant)); unset turns `/voice` off |
 
 The app refuses to start if a required variable is missing.
 
@@ -130,6 +131,57 @@ skips the proxy entirely. Either way:
   the screensaver keeps the page running underneath, so it notices music starting, but a powered-off
   panel may not.
 
+## Voice assistant
+
+With Home Assistant's voice assistant, say "play the Who", "put on Kind of Blue", "play Baba O'Riley by
+the Who", "play my dinner playlist" or "play some jazz". Play finds the closest match in the library
+(spelling and small mishearings are forgiven), plays it to the speakers, and the assistant says what's
+playing. An artist plays a shuffle of their top songs (from Navidrome's Last.fm data, or from a few of
+their albums), a genre plays random songs from it, and a track plays on its own; then the mix carries on,
+as it does after an album.
+
+The room is the voice satellite's area in Home Assistant, if a Sonos room has the same name (case
+doesn't matter). Otherwise it plays to the current group.
+
+Setting it up:
+
+1. Give Play a secret: put `VOICE_TOKEN=<a long random string>` in `.env` (`openssl rand -hex 32` makes
+   one) and restart it. Without it, `/voice` doesn't exist.
+2. Tell Home Assistant how to reach Play. Add this to `configuration.yaml`, and
+   `play_voice_auth: "Bearer <the same token>"` to `secrets.yaml`, then restart Home Assistant:
+
+   ```yaml
+   rest_command:
+     play_music:
+       url: http://192.168.1.10:8000/voice/play   # Play on the LAN, not through the login proxy
+       method: POST
+       headers:
+         Authorization: !secret play_voice_auth
+       content_type: application/json
+       timeout: 20
+       payload: >-
+         {{ {"query": query, "room": room, "kind": kind, "artist": artist, "album": album,
+             "track": track, "playlist": playlist, "genre": genre} | tojson }}
+   ```
+3. Import the blueprint (Settings → Automations & scenes → Blueprints → Import blueprint) from
+   `https://github.com/btaylor/recovery-web/blob/main/home-assistant/play_music_by_voice.yaml`,
+   or copy the file into `blueprints/automation/` in your Home Assistant config. Then create an
+   automation from it.
+4. Optional, and recommended: set up an AI Task (for example with the OpenAI, Google or Ollama
+   integration) and choose it under Settings → System → General → AI suggestions. It sorts out what
+   kind of thing was asked for: "play Who's Next" is clearly an album to it. Without one, Play guesses
+   from the words: "X by Y" is a track or album by an artist, otherwise it tries an artist, an album, a
+   playlist, a genre and a track, in that order.
+
+Like `/display`, `/voice` only answers the home network. It also needs the token, because it starts
+music. Point the `rest_command` straight at Play on the LAN. Through the login proxy, Authelia would
+need a bypass rule for `^/voice/` from your Home Assistant's address.
+
+The sentences are checked before Home Assistant's own, so "play {query}" claims every sentence that
+starts with "play". Change them in the automation if that gets in the way. If your voice assistant
+uses an AI conversation agent, keep "Prefer handling commands locally" on, or the sentences never get a
+look in.
+
 ## Install it as an app
 
 Play is an installable web app (it has a manifest and icons, and no service worker):
@@ -173,5 +225,7 @@ also no offline mode, since the app is only a remote control and needs the serve
 - `app/routes.py`, `app/templates/`, `app/static/` – the UI. Pages are server-rendered; htmx swaps
   fragments (`/albums`, `/album/<id>`, `/player`, `/now/top`, `/mixer`, ...).
 - `app/display.py`, `app/templates/display.html` – the always-on display, home network only.
+- `app/voice.py`, `home-assistant/` – voice requests from Home Assistant: finding what was asked for in
+  the library, and the blueprint.
 - `app/errors.py` – maps library exceptions to what the user sees.
 - `tests/` – unit tests with mocked Navidrome and Sonos.
