@@ -9,6 +9,7 @@ dependencies = [
     "aiohttp>=3.9",  # imported directly for error handling (also a py-opensonic dependency)
     "py-opensonic>=10.4",
     "soco>=0.30",
+    "zeroconf>=0.131",  # finds the speakers by mDNS, which crosses VLANs where SSDP doesn't
     "gunicorn>=25.1",  # --no-control-socket (used by the Dockerfile) arrived in 25.1
 ]
 

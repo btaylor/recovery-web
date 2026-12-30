@@ -4,6 +4,7 @@ so use those directly. This adds only what the app needs on top: the persisted
 playback group and loading songs into the queue."""
 import json
 import logging
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -13,6 +14,7 @@ import soco
 from soco import config as soco_config
 from soco.exceptions import SoCoException
 from soco.data_structures import DidlMusicTrack, DidlResource
+from zeroconf import IPVersion, ServiceBrowser, Zeroconf
 
 # SoCo waits 20s by default; with pollers hitting speakers every 2-3s, one vanished
 # speaker would stall the whole UI. Speakers on a LAN answer in milliseconds.
@@ -20,7 +22,56 @@ soco_config.REQUEST_TIMEOUT = 5
 
 REDISCOVER_AFTER = 10  # seconds to wait before searching again when no speaker was found
 
+SONOS_SERVICE = "_sonos._tcp.local."
+MDNS_WAIT = 3.0    # seconds to wait for the first speaker to answer the mDNS browse
+MDNS_GRACE = 0.5   # then this long for the others, so there are spares if the first is unreachable
+MDNS_RESOLVE_MS = 1500
+
 log = logging.getLogger(__name__)
+
+
+def mdns_addresses() -> list[str]:
+    """IPv4 addresses of the speakers advertising `_sonos._tcp` over mDNS, first to answer first.
+
+    mDNS works across VLANs when the router forwards it (SSDP doesn't). python-zeroconf binds
+    UDP 5353 with SO_REUSEADDR/SO_REUSEPORT, so it shares the port with Home Assistant, Avahi and
+    other mDNS software on a host-networked container."""
+    names: list[str] = []
+    first = threading.Event()
+
+    def seen(zeroconf, service_type, name, state_change):
+        if name not in names:
+            names.append(name)
+        first.set()
+
+    zc = Zeroconf(ip_version=IPVersion.V4Only)
+    try:
+        browser = ServiceBrowser(zc, SONOS_SERVICE, handlers=[seen])
+        if first.wait(MDNS_WAIT):
+            time.sleep(MDNS_GRACE)
+        browser.cancel()
+        addresses = []
+        for name in list(names):
+            info = zc.get_service_info(SONOS_SERVICE, name, timeout=MDNS_RESOLVE_MS)
+            for ip in info.parsed_addresses(IPVersion.V4Only) if info else []:
+                if ip not in addresses:
+                    addresses.append(ip)
+        return addresses
+    finally:
+        zc.close()
+
+
+def _mdns_speakers() -> list[soco.SoCo]:
+    try:
+        return [soco.SoCo(ip) for ip in mdns_addresses()]
+    except OSError:  # e.g. no multicast-capable interface
+        log.warning("Sonos: mDNS browse failed", exc_info=True)
+        return []
+
+
+def _ssdp_speakers() -> list[soco.SoCo]:
+    found = soco.discovery.any_soco()
+    return [found] if found is not None else []
 
 
 class _Steps:
@@ -46,24 +97,63 @@ class NoRoom(RuntimeError):
 class Sonos:
     def __init__(self, state_dir: str):
         self._state = Path(state_dir) / "sonos.json"
-        self._any = None
+        self._any = None     # the speaker we ask for the household's rooms
+        self._spares = []    # other speakers to ask if it stops answering, before searching again
         self._next_search = 0.0
+        self._found_none = False  # so "no speakers" is logged once, not every REDISCOVER_AFTER
+        self._search = threading.Lock()
         self._names = None  # the group in memory; the file only exists to survive restarts
 
     def zones(self) -> dict[str, soco.SoCo]:
-        """Online speakers by room name. Offline ones are simply absent."""
-        for _ in range(2):
-            if self._any is None:
-                if time.monotonic() < self._next_search:
-                    return {}
-                self._any = soco.discovery.any_soco()
-                if self._any is None:
-                    self._next_search = time.monotonic() + REDISCOVER_AFTER
-                    return {}
-            try:
-                return {z.player_name: z for z in self._any.visible_zones}
-            except (requests.RequestException, SoCoException):
-                self._any = None  # the speaker we asked went away; find another one
+        """Online speakers by room name. Offline ones are simply absent.
+
+        Visible zones only, so bonded speakers (a Sub, surrounds, a stereo pair's second
+        speaker) aren't rooms. No addresses are configured: the speaker that answered last is
+        asked first, then the others it listed, and only then is the network searched again."""
+        speaker = self._any
+        if speaker is not None:
+            zones = self._ask(speaker)
+            if zones is not None:
+                return zones
+        with self._search:  # one search at a time; the other request threads wait for its result
+            if self._any is not None and self._any is not speaker:
+                zones = self._ask(self._any)  # another thread found one while we waited
+                if zones is not None:
+                    return zones
+            self._any = None
+            return self._find()
+
+    def _ask(self, speaker) -> dict[str, soco.SoCo] | None:
+        try:
+            zones = {z.player_name: z for z in speaker.visible_zones}
+        except (requests.RequestException, SoCoException):
+            log.info("Sonos: %s didn't answer", getattr(speaker, "ip_address", speaker))
+            return None
+        self._any = speaker
+        self._spares = [z for z in zones.values() if z is not speaker]
+        return zones
+
+    def _find(self) -> dict[str, soco.SoCo]:
+        spares, self._spares = self._spares, []
+        for speaker in spares:
+            zones = self._ask(speaker)
+            if zones is not None:
+                return zones
+        if time.monotonic() < self._next_search:
+            return {}
+        for method, search in (("mDNS", _mdns_speakers), ("SSDP", _ssdp_speakers)):
+            for speaker in search():
+                zones = self._ask(speaker)
+                if zones is not None:
+                    self._found_none = False
+                    log.warning("Sonos: found %d rooms by %s, asking %s",
+                                len(zones), method, getattr(speaker, "ip_address", speaker))
+                    return zones
+        self._next_search = time.monotonic() + REDISCOVER_AFTER
+        if not self._found_none:
+            self._found_none = True
+            log.warning("Sonos: no speakers found by mDNS or SSDP; trying again every %ds",
+                        REDISCOVER_AFTER)
         return {}
 
     @property

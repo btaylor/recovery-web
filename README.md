@@ -30,12 +30,24 @@ The app refuses to start if a required variable is missing.
 
 ## Networking (read this first)
 
-- **The app must be on the same LAN as the speakers.** SoCo finds them with SSDP multicast.
+- **Finding the speakers.** The app browses mDNS for `_sonos._tcp` and asks the first speaker that
+  answers for the household's rooms, falling back to SoCo's SSDP search (multicast to
+  239.255.255.250:1900). mDNS works across VLANs if the router forwards it (UniFi: *mDNS* on for
+  both networks); SSDP only works on the speakers' own network. No speaker addresses are
+  configured: the last one that answered is remembered in memory, then the other rooms it listed
+  are tried, then the network is searched again. The log says which method found them
+  (`Sonos: found 6 rooms by mDNS, asking …`). After that, control is unicast HTTP to TCP 1400
+  on each speaker, which the firewall must allow from the app to the speakers' VLAN.
 - **Navidrome must be reachable from the speakers**, not just from the app: Sonos downloads each
   track from the stream URL itself. Use a hostname or IP the speakers can resolve, in `ND_URL`.
+  Best is Navidrome's own port on the LAN (e.g. `http://192.168.1.2:4533`). A reverse-proxy
+  hostname only works if the speakers can resolve it, the certificate is valid, and the `/rest`
+  path skips any login page such as Authelia (speakers can't sign in).
 - The stream URLs carry a Subsonic token and salt (never the password) in the query string,
   because Sonos can't send auth headers.
-- **Docker:** `docker-compose.yml` uses `network_mode: host` so multicast works. That works on a
+- **Docker:** `docker-compose.yml` uses `network_mode: host` so multicast (mDNS and SSDP) works. The
+  app shares UDP 5353 with other mDNS software on the host, such as Home Assistant or Avahi
+  (python-zeroconf binds it with `SO_REUSEPORT`). That works on a
   Linux host or NAS. Docker Desktop on macOS/Windows runs containers in a VM and does not put them on
   your LAN, so run the app natively there. Host networking also means the app takes a port on the host
   itself (`PORT`, default 8000) and `ports:` in compose has no effect. If something already uses 8000 you'll
@@ -102,17 +114,18 @@ local addresses. Tailscale's 100.64.x addresses count as outside.
 
 Behind a reverse proxy, Play judges a request by the address the proxy adds last to
 `X-Forwarded-For` (nginx, Traefik and Caddy all do this by default). Everything the page loads lives
-under `/display`, so one Authelia rule covers it. Put these above your other rules for Play's domain:
+under `/display`, so one Authelia rule covers it. The same rules cover the
+[voice assistant](#voice-assistant)'s `/voice`. Put these above your other rules for Play's domain:
 
 ```yaml
 access_control:
   rules:
     - domain: play.example.com
-      resources: ['^/display([/?].*)?$']
+      resources: ['^/(display|voice)([/?].*)?$']
       networks: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']
       policy: bypass   # no login at home
     - domain: play.example.com
-      resources: ['^/display([/?].*)?$']
+      resources: ['^/(display|voice)([/?].*)?$']
       policy: deny     # and nothing from outside (Play refuses these too)
 ```
 
@@ -174,8 +187,9 @@ Setting it up:
    playlist, a genre and a track, in that order.
 
 Like `/display`, `/voice` only answers the home network. It also needs the token, because it starts
-music. Point the `rest_command` straight at Play on the LAN. Through the login proxy, Authelia would
-need a bypass rule for `^/voice/` from your Home Assistant's address.
+music. The [Authelia rules](#always-on-display) for `/display` cover `/voice` too, so the
+`rest_command` can use Play's public address. Pointing it straight at Play on the LAN
+(`http://<host>:8000/voice/play`) skips the proxy and works without them.
 
 The sentences are checked before Home Assistant's own, so "play {query}" claims every sentence that
 starts with "play". Change them in the automation if that gets in the way. If your voice assistant

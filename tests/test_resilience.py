@@ -125,6 +125,108 @@ def test_zones_gives_up_after_one_retry(tmp_path, monkeypatch):
     assert son.zones() == {}  # no exception, no infinite loop
 
 
+# --- Discovery: mDNS first (crosses VLANs), SSDP as the fallback -------------------------------
+
+class Household:
+    """Fake speakers by IP: `soco.SoCo(ip)` returns one, and any that's up lists the visible rooms."""
+
+    def __init__(self, rooms, down=()):
+        self.rooms, self.down, self.asked = rooms, set(down), []
+
+    def __call__(self, ip):
+        house = self
+
+        class Speaker:
+            ip_address = ip
+
+            @property
+            def visible_zones(self):
+                house.asked.append(ip)
+                if ip in house.down:
+                    raise requests.ConnectionError("no route to host")
+                return [speaker(r) for r in house.rooms]
+        return Speaker()
+
+
+@pytest.fixture
+def house(monkeypatch):
+    h = Household(["Kitchen", "Living Room"])  # the Sub is bonded, so not a visible zone
+    monkeypatch.setattr("soco.SoCo", h)
+    return h
+
+
+def no_ssdp():
+    raise AssertionError("SSDP searched although mDNS found a speaker")
+
+
+def test_mdns_finds_the_rooms_without_ssdp(tmp_path, monkeypatch, house, caplog):
+    monkeypatch.setattr("app.sonos.mdns_addresses", lambda: ["10.0.20.11", "10.0.20.12"])
+    monkeypatch.setattr("soco.discovery.any_soco", no_ssdp)
+    with caplog.at_level("WARNING"):
+        assert sorted(Sonos(str(tmp_path)).zones()) == ["Kitchen", "Living Room"]
+    assert house.asked == ["10.0.20.11"]
+    assert "found 2 rooms by mDNS, asking 10.0.20.11" in caplog.text
+
+
+def test_falls_back_to_ssdp_when_mdns_finds_nothing(tmp_path, monkeypatch, house, caplog):
+    monkeypatch.setattr("soco.discovery.any_soco", lambda: house("192.168.1.30"))
+    with caplog.at_level("WARNING"):
+        assert sorted(Sonos(str(tmp_path)).zones()) == ["Kitchen", "Living Room"]
+    assert "by SSDP" in caplog.text
+
+
+def test_falls_back_to_ssdp_when_mdns_cant_run(tmp_path, monkeypatch, house):
+    def broken():
+        raise OSError("no multicast interface")
+    monkeypatch.setattr("app.sonos.mdns_addresses", broken)
+    monkeypatch.setattr("soco.discovery.any_soco", lambda: house("192.168.1.30"))
+    assert sorted(Sonos(str(tmp_path)).zones()) == ["Kitchen", "Living Room"]
+
+
+def test_an_unreachable_first_speaker_is_skipped(tmp_path, monkeypatch):
+    house = Household(["Kitchen"], down={"10.0.20.11"})
+    monkeypatch.setattr("soco.SoCo", house)
+    monkeypatch.setattr("app.sonos.mdns_addresses", lambda: ["10.0.20.11", "10.0.20.12"])
+    monkeypatch.setattr("soco.discovery.any_soco", no_ssdp)
+    son = Sonos(str(tmp_path))
+    assert list(son.zones()) == ["Kitchen"]
+    assert house.asked == ["10.0.20.11", "10.0.20.12"]
+    assert son._any.ip_address == "10.0.20.12"  # cached in memory for the next poll
+    son.zones()
+    assert house.asked[-1] == "10.0.20.12"
+
+
+def test_the_other_rooms_are_asked_before_searching_again(tmp_path, monkeypatch):
+    son = Sonos(str(tmp_path))
+    study = NS(player_name="Study", visible_zones=[speaker("Kitchen"), speaker("Study")])
+    son._any, son._spares = Gone(), [study]  # the cached speaker's address changed
+    searched = []
+    monkeypatch.setattr("app.sonos.mdns_addresses", lambda: searched.append(1) or [])
+    assert sorted(son.zones()) == ["Kitchen", "Study"]
+    assert searched == [] and son._any is study
+
+
+def test_rediscovers_when_every_known_speaker_fails(tmp_path, monkeypatch, house):
+    son = Sonos(str(tmp_path))
+    son._any, son._spares = Gone(), [Gone()]
+    monkeypatch.setattr("app.sonos.mdns_addresses", lambda: ["10.0.20.40"])  # it moved
+    assert sorted(son.zones()) == ["Kitchen", "Living Room"]
+    assert son._any.ip_address == "10.0.20.40"
+
+
+def test_nothing_found_logs_once_and_backs_off(tmp_path, monkeypatch, caplog):
+    searches = []
+    monkeypatch.setattr("app.sonos.mdns_addresses", lambda: searches.append("mDNS") or [])
+    monkeypatch.setattr("soco.discovery.any_soco", lambda: searches.append("SSDP"))
+    son = Sonos(str(tmp_path))
+    with caplog.at_level("WARNING"):
+        assert son.zones() == {} and son.zones() == {}
+        son._next_search = 0  # the back-off has passed
+        assert son.zones() == {}
+    assert searches == ["mDNS", "SSDP", "mDNS", "SSDP"]
+    assert caplog.text.count("no speakers found by mDNS or SSDP") == 1
+
+
 # --- Saved group: a state dir the app can't write (e.g. a volume owned by another user) ---------
 
 def test_unwritable_state_dir_only_loses_persistence(tmp_path, caplog):
